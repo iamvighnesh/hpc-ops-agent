@@ -1,0 +1,21 @@
+# Default scenario: a small, healthy GPU cluster.
+# All values are illustrative test data, not measurements.
+name: default
+description: A healthy cluster with on-demand and spot GPU pools.
+cluster:
+  name: kind-hpc-ops
+  kubernetesVersion: v1.33.1
+  nodeCount: 12
+  pools:
+    - name: system
+      nodeCount: 2
+      gpus: 0
+      spot: false
+    - name: gpu-ondemand
+      nodeCount: 4
+      gpus: 32
+      spot: false
+    - name: gpu-spot
+      nodeCount: 6
+      gpus: 48
+      spot: true

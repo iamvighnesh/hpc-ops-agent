@@ -9,6 +9,7 @@ import (
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/scenarios"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -39,6 +40,20 @@ func connect(t *testing.T, b backend.Backend) *mcp.ClientSession {
 	return session
 }
 
+// defaultBackend loads the embedded "default" scenario.
+func defaultBackend(t *testing.T) backend.Backend {
+	t.Helper()
+	data, err := scenarios.Read("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := fake.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func TestGetClusterSummary(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -47,7 +62,7 @@ func TestGetClusterSummary(t *testing.T) {
 		wantNodes int
 		wantPools int
 	}{
-		{name: "default fake cluster", backend: fake.New(), wantNodes: 12, wantPools: 3},
+		{name: "default scenario", backend: defaultBackend(t), wantNodes: 12, wantPools: 3},
 		{name: "empty cluster", backend: &fake.Backend{}, wantNodes: 0, wantPools: 0},
 		{name: "backend error", backend: failingBackend{}, wantError: true},
 	}
