@@ -1,9 +1,13 @@
-// Package fake provides a Backend that returns fixed data.
+// Package fake provides a Backend that returns fixed data from a scenario.
 // It makes tool tests and eval runs deterministic.
 package fake
 
 import (
 	"context"
+	"errors"
+	"fmt"
+
+	"sigs.k8s.io/yaml"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 )
@@ -11,23 +15,29 @@ import (
 // Compile-time check that *Backend satisfies backend.Backend.
 var _ backend.Backend = (*Backend)(nil)
 
-// Backend returns the summary it was built with.
+// Scenario is the content of one scenario YAML file.
+type Scenario struct {
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	Cluster     backend.ClusterSummary `json:"cluster"`
+}
+
+// Backend serves the data of one scenario.
 type Backend struct {
 	Summary backend.ClusterSummary
 }
 
-// New returns a fake backend with a small default GPU cluster.
-func New() *Backend {
-	return &Backend{Summary: backend.ClusterSummary{
-		Name:              "kind-hpc-ops",
-		KubernetesVersion: "v1.33.1",
-		NodeCount:         12,
-		Pools: []backend.NodePool{
-			{Name: "system", NodeCount: 2},
-			{Name: "gpu-ondemand", NodeCount: 4, GPUs: 32},
-			{Name: "gpu-spot", NodeCount: 6, GPUs: 48, Spot: true},
-		},
-	}}
+// Parse builds a Backend from scenario YAML. Unknown fields are an error,
+// so a typo in a scenario file fails loudly instead of being ignored.
+func Parse(data []byte) (*Backend, error) {
+	var s Scenario
+	if err := yaml.UnmarshalStrict(data, &s); err != nil {
+		return nil, fmt.Errorf("parse scenario: %w", err)
+	}
+	if s.Name == "" {
+		return nil, errors.New("parse scenario: name is required")
+	}
+	return &Backend{Summary: s.Cluster}, nil
 }
 
 // ClusterSummary implements backend.Backend.
