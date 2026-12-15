@@ -9,13 +9,33 @@ import (
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/scenarios"
 )
 
+// spotYAML is a valid scenario with one spot and one on-demand pool,
+// for cases that only add spotEvictions.
+const spotYAML = `name: x
+asOf: 2026-12-15T09:00:00Z
+cluster:
+  pools:
+  - name: spot
+    nodeCount: 2
+    spot: true
+  - name: od
+    nodeCount: 1
+nodePools:
+- name: spot
+  spot: true
+  nodes: 2
+- name: od
+  nodes: 1
+`
+
 func TestParse(t *testing.T) {
 	tests := []struct {
 		name    string
 		yaml    string
 		wantErr string
 	}{
-		{name: "minimal valid", yaml: "name: tiny\ncluster:\n  nodeCount: 1\n"},
+		{name: "minimal valid", yaml: "name: tiny\nasOf: 2026-12-15T09:00:00Z\ncluster:\n  nodeCount: 1\n"},
+		{name: "missing asOf", yaml: "name: x\ncluster:\n  nodeCount: 1\n", wantErr: "asOf is required"},
 		{name: "missing name", yaml: "cluster:\n  nodeCount: 1\n", wantErr: "name is required"},
 		{name: "unknown field", yaml: "name: x\ncluster:\n  nodeCuont: 1\n", wantErr: "unknown field"},
 		{name: "wrong type", yaml: "name: x\ncluster:\n  nodeCount: many\n", wantErr: "parse scenario"},
@@ -33,6 +53,16 @@ func TestParse(t *testing.T) {
 			name:    "more ready nodes than nodes",
 			yaml:    "name: x\ncluster:\n  pools:\n  - name: gpu\n    nodeCount: 2\nnodePools:\n- name: gpu\n  nodes: 2\n  readyNodes: 3\n",
 			wantErr: "readyNodes 3 exceeds nodes 2",
+		},
+		{
+			name:    "eviction in on-demand pool",
+			yaml:    spotYAML + "spotEvictions:\n- pool: od\n  node: od-1\n  time: 2026-12-15T08:00:00Z\n",
+			wantErr: `pool "od" is not a spot pool`,
+		},
+		{
+			name:    "eviction after asOf",
+			yaml:    spotYAML + "spotEvictions:\n- pool: spot\n  node: spot-1\n  time: 2026-12-15T10:00:00Z\n",
+			wantErr: "not after asOf",
 		},
 	}
 	for _, tc := range tests {

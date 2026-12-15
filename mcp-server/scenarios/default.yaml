@@ -2,6 +2,7 @@
 # All values are illustrative test data, not measurements.
 name: default
 description: A healthy cluster with on-demand and spot GPU pools.
+asOf: 2026-12-15T09:00:00Z
 nodePools:
   - name: system
     instanceType: Standard_D4s_v5
@@ -41,3 +42,13 @@ cluster:
       nodeCount: 6
       gpus: 48
       spot: true
+spotEvictions:
+  - pool: gpu-spot
+    node: gpu-spot-3
+    time: 2026-12-15T02:14:00Z
+  - pool: gpu-spot
+    node: gpu-spot-5
+    time: 2026-12-14T19:40:00Z
+  - pool: gpu-spot
+    node: gpu-spot-1
+    time: 2026-12-12T11:05:00Z

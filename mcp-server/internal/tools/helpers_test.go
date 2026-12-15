@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
@@ -23,6 +24,12 @@ func (failingBackend) ClusterSummary(context.Context) (backend.ClusterSummary, e
 }
 
 func (failingBackend) NodePools(context.Context) ([]backend.NodePoolStatus, error) {
+	return nil, errUnavailable
+}
+
+func (failingBackend) Now() time.Time { return time.Time{} }
+
+func (failingBackend) SpotEvictions(context.Context, time.Time) ([]backend.SpotEviction, error) {
 	return nil, errUnavailable
 }
 
