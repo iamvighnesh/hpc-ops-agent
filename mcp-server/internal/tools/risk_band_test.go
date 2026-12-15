@@ -8,7 +8,7 @@ func TestRiskBand(t *testing.T) {
 	tests := []struct {
 		rate float64
 		want string
-	}{ 
+	}{
 		{0, "low"},
 		{0.0999, "low"},
 		{0.10, "medium"},

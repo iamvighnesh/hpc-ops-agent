@@ -22,13 +22,13 @@ const (
 
 // SpotEvictionRiskInput sets the look-back window.
 type SpotEvictionRiskInput struct {
-	WindowHours int `json:"windowHours,omitempty" jsonSchema:"look-back window in hours, 1 to 168; omit for 24"`
+	WindowHours int `json:"windowHours,omitempty" jsonschema:"look-back window in hours, 1 to 168; omit for 24"`
 }
 
 // SpotPoolRisk is the eviction risk of one spot pool.
 type SpotPoolRisk struct {
 	Pool         string  `json:"pool"`
-	Nodes        int     `json:"nodes""`
+	Nodes        int     `json:"nodes"`
 	Evictions    int     `json:"evictions"`
 	EvictionRate float64 `json:"evictionRate"`
 	Risk         string  `json:"risk"`
