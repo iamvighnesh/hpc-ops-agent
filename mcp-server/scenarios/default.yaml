@@ -2,6 +2,28 @@
 # All values are illustrative test data, not measurements.
 name: default
 description: A healthy cluster with on-demand and spot GPU pools.
+nodePools:
+  - name: system
+    instanceType: Standard_D4s_v5
+    spot: false
+    nodes: 2
+    readyNodes: 2
+    gpuCapacity: 0
+    gpuAllocated: 0
+  - name: gpu-ondemand
+    instanceType: Standard_ND96isr_H100_v5
+    spot: false
+    nodes: 4
+    readyNodes: 4
+    gpuCapacity: 32
+    gpuAllocated: 24
+  - name: gpu-spot
+    instanceType: Standard_ND96isr_H100_v5
+    spot: true
+    nodes: 6
+    readyNodes: 5
+    gpuCapacity: 48
+    gpuAllocated: 40
 cluster:
   name: kind-hpc-ops
   kubernetesVersion: v1.33.1

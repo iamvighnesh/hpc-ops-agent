@@ -21,7 +21,19 @@ type ClusterSummary struct {
 	Pools             []NodePool `json:"pools"`
 }
 
+// NodePoolStatus is the detailed state of one node pool.
+type NodePoolStatus struct {
+	Name         string `json:"name"`
+	InstanceType string `json:"instanceType"`
+	Spot         bool   `json:"spot"`
+	Nodes        int    `json:"nodes"`
+	ReadyNodes   int    `json:"readyNodes"`
+	GPUCapacity  int    `json:"gpuCapacity"`
+	GPUAllocated int    `json:"gpuAllocated"`
+}
+
 // Backend is the read-only data source behind every tool.
 type Backend interface {
 	ClusterSummary(ctx context.Context) (ClusterSummary, error)
+	NodePools(ctx context.Context) ([]NodePoolStatus, error)
 }

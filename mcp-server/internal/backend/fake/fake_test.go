@@ -19,6 +19,21 @@ func TestParse(t *testing.T) {
 		{name: "missing name", yaml: "cluster:\n  nodeCount: 1\n", wantErr: "name is required"},
 		{name: "unknown field", yaml: "name: x\ncluster:\n  nodeCuont: 1\n", wantErr: "unknown field"},
 		{name: "wrong type", yaml: "name: x\ncluster:\n  nodeCount: many\n", wantErr: "parse scenario"},
+		{
+			name:    "pool missing from nodePools",
+			yaml:    "name: x\ncluster:\n  pools:\n  - name: gpu\n    nodeCount: 2\n",
+			wantErr: "cluster lists 1 pools but nodePools lists 0",
+		},
+		{
+			name:    "summary and detail disagree",
+			yaml:    "name: x\ncluster:\n  pools:\n  - name: gpu\n    nodeCount: 2\nnodePools:\n- name: gpu\n  nodes: 3\n  readyNodes: 3\n",
+			wantErr: "does not match cluster summary",
+		},
+		{
+			name:    "more ready nodes than nodes",
+			yaml:    "name: x\ncluster:\n  pools:\n  - name: gpu\n    nodeCount: 2\nnodePools:\n- name: gpu\n  nodes: 2\n  readyNodes: 3\n",
+			wantErr: "readyNodes 3 exceeds nodes 2",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
