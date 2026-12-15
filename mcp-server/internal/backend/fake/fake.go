@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"sigs.k8s.io/yaml"
 
@@ -17,16 +18,20 @@ var _ backend.Backend = (*Backend)(nil)
 
 // Scenario is the content of one scenario YAML file.
 type Scenario struct {
-	Name        string                   `json:"name"`
-	Description string                   `json:"description"`
-	Cluster     backend.ClusterSummary   `json:"cluster"`
-	NodePools   []backend.NodePoolStatus `json:"nodePools"`
+	Name          string                   `json:"name"`
+	Description   string                   `json:"description"`
+	AsOf          time.Time                `json:"asOf"`
+	Cluster       backend.ClusterSummary   `json:"cluster"`
+	NodePools     []backend.NodePoolStatus `json:"nodePools"`
+	SpotEvictions []backend.SpotEviction   `json:"spotEvictions"`
 }
 
 // Backend serves the data of one scenario.
 type Backend struct {
-	Summary backend.ClusterSummary
-	Pools   []backend.NodePoolStatus
+	AsOf      time.Time
+	Summary   backend.ClusterSummary
+	Pools     []backend.NodePoolStatus
+	Evictions []backend.SpotEviction
 }
 
 // Parse builds a Backend from scenario YAML. Unknown fields are an error,
@@ -42,7 +47,12 @@ func Parse(data []byte) (*Backend, error) {
 	if err := validate(s); err != nil {
 		return nil, fmt.Errorf("parse scenario %q: %w", s.Name, err)
 	}
-	return &Backend{Summary: s.Cluster, Pools: s.NodePools}, nil
+	return &Backend{
+		AsOf:      s.AsOf,
+		Summary:   s.Cluster,
+		Pools:     s.NodePools,
+		Evictions: s.SpotEvictions,
+	}, nil
 }
 
 // ClusterSummary implements backend.Backend.
@@ -75,10 +85,47 @@ func validate(s Scenario) error {
 			return fmt.Errorf("pool %q: nodePools entry does not match cluster summary", p.Name)
 		}
 	}
+
+	if s.AsOf.IsZero() {
+		return errors.New("asOf is required")
+	}
+
+	for i, e := range s.SpotEvictions {
+		d, ok := detail[e.Pool]
+		if !ok {
+			return fmt.Errorf("spotEvictions[%d]: unknown pool %q", i, e.Pool)
+		}
+		if !d.Spot {
+			return fmt.Errorf("spotEvictions[%d]: pool %q is not a spot pool", i, e.Pool)
+		}
+		if e.Node == "" {
+			return fmt.Errorf("spotEvictions[%d]: node is required", i)
+		}
+		if e.Time.IsZero() || e.Time.After(s.AsOf) {
+			return fmt.Errorf("spotEvictions[%d]: time must be set and not after asOf", i)
+		}
+	}
+
 	return nil
 }
 
 // NodePools implements backend.Backend.
 func (b *Backend) NodePools(_ context.Context) ([]backend.NodePoolStatus, error) {
 	return b.Pools, nil
+}
+
+// Now implements backend.Backend. It returns the scenario's fixed asOf time.
+func (b *Backend) Now() time.Time {
+	return b.AsOf
+}
+
+// SpotEvictions implements backend.Backend.
+func (b *Backend) SpotEvictions(_ context.Context, since time.Time) ([]backend.SpotEviction, error) {
+	var out []backend.SpotEviction
+	for _, e := range b.Evictions {
+		if e.Time.After(since) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
