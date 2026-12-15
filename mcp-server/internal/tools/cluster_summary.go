@@ -1,4 +1,3 @@
-// Package tools registers the MCP tools exposed by the server.
 package tools
 
 import (
@@ -13,8 +12,7 @@ import (
 // ClusterSummaryInput is empty: the tool reads the cluster the server is connected to.
 type ClusterSummaryInput struct{}
 
-// Register adds every tool to the server, all backed by b.
-func Register(s *mcp.Server, b backend.Backend) {
+func addClusterSummary(s *mcp.Server, b backend.Backend) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_cluster_summary",
 		Description: "Return the Kubernetes version, node count and node pools (with GPU count and spot flag) of the cluster.",
