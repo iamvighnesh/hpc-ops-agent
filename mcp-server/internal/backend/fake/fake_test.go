@@ -28,6 +28,18 @@ nodePools:
   nodes: 1
 `
 
+// queueYAML is a valid scenario with one ClusterQueue of 8 GPUs and an
+// open workloads list, so each case appends one or two workloads.
+const queueYAML = `name: x
+asOf: 2026-12-15T09:00:00Z
+cluster:
+  nodeCount: 1
+clusterQueues:
+- name: q
+  gpuQuota: 8
+workloads:
+`
+
 func TestParse(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -63,6 +75,28 @@ func TestParse(t *testing.T) {
 			name:    "eviction after asOf",
 			yaml:    spotYAML + "spotEvictions:\n- pool: spot\n  node: spot-1\n  time: 2026-12-15T10:00:00Z\n",
 			wantErr: "not after asOf",
+		},
+		{
+			name:    "workload in unknown queue",
+			yaml:    queueYAML + "- {name: a, clusterQueue: nope, status: pending, createdAt: 2026-12-15T08:00:00Z}\n",
+			wantErr: `unknown clusterQueue "nope"`,
+		},
+		{
+			name:    "unknown status",
+			yaml:    queueYAML + "- {name: a, clusterQueue: q, status: running, createdAt: 2026-12-15T08:00:00Z}\n",
+			wantErr: `status "running"`,
+		},
+		{
+			name:    "admitted without admittedAt",
+			yaml:    queueYAML + "- {name: a, clusterQueue: q, status: admitted, gpus: 1, createdAt: 2026-12-15T08:00:00Z}\n",
+			wantErr: "admittedAt must be between",
+		},
+		{
+			name: "admitted over quota",
+			yaml: queueYAML +
+				"- {name: a, clusterQueue: q, status: admitted, gpus: 6, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}\n" +
+				"- {name: b, clusterQueue: q, status: admitted, gpus: 6, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}\n",
+			wantErr: "admitted gpus 12 exceed gpuQuota 8",
 		},
 	}
 	for _, tc := range tests {

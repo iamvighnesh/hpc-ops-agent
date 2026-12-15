@@ -33,6 +33,14 @@ func (failingBackend) SpotEvictions(context.Context, time.Time) ([]backend.SpotE
 	return nil, errUnavailable
 }
 
+func (failingBackend) ClusterQueues(context.Context) ([]backend.ClusterQueue, error) {
+	return nil, errUnavailable
+}
+
+func (failingBackend) Workloads(context.Context) ([]backend.Workload, error) {
+	return nil, errUnavailable
+}
+
 // connect starts a server with b and returns a client session talking to it in memory.
 func connect(t *testing.T, b backend.Backend) *mcp.ClientSession {
 	t.Helper()

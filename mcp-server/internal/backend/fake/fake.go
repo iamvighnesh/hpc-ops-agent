@@ -24,6 +24,8 @@ type Scenario struct {
 	Cluster       backend.ClusterSummary   `json:"cluster"`
 	NodePools     []backend.NodePoolStatus `json:"nodePools"`
 	SpotEvictions []backend.SpotEviction   `json:"spotEvictions"`
+	ClusterQueues []backend.ClusterQueue   `json:"clusterQueues"`
+	Workloads     []backend.Workload       `json:"workloads"`
 }
 
 // Backend serves the data of one scenario.
@@ -32,6 +34,8 @@ type Backend struct {
 	Summary   backend.ClusterSummary
 	Pools     []backend.NodePoolStatus
 	Evictions []backend.SpotEviction
+	Queues    []backend.ClusterQueue
+	Jobs      []backend.Workload
 }
 
 // Parse builds a Backend from scenario YAML. Unknown fields are an error,
@@ -52,6 +56,8 @@ func Parse(data []byte) (*Backend, error) {
 		Summary:   s.Cluster,
 		Pools:     s.NodePools,
 		Evictions: s.SpotEvictions,
+		Queues:    s.ClusterQueues,
+		Jobs:      s.Workloads,
 	}, nil
 }
 
@@ -106,6 +112,49 @@ func validate(s Scenario) error {
 		}
 	}
 
+	return validateQueues(s)
+}
+
+// validateQueues checks that every workload points at a known ClusterQueue,
+// has consistent timestamps, and that admitted work fits within quota.
+func validateQueues(s Scenario) error {
+	quota := make(map[string]int, len(s.ClusterQueues))
+	for _, q := range s.ClusterQueues {
+		if q.GPUQuota < 0 {
+			return fmt.Errorf("clusterQueue %q: gpuQuota must not be negative", q.Name)
+		}
+		quota[q.Name] = q.GPUQuota
+	}
+	admitted := make(map[string]int, len(quota))
+	for i, w := range s.Workloads {
+		if _, ok := quota[w.ClusterQueue]; !ok {
+			return fmt.Errorf("workloads[%d]: unknown clusterQueue %q", i, w.ClusterQueue)
+		}
+		if w.GPUs < 0 {
+			return fmt.Errorf("workloads[%d]: gpus must not be negative", i)
+		}
+		if w.CreatedAt.IsZero() || w.CreatedAt.After(s.AsOf) {
+			return fmt.Errorf("workloads[%d]: createdAt must be set and not after asOf", i)
+		}
+		switch w.Status {
+		case backend.WorkloadPending:
+			if w.AdmittedAt != nil {
+				return fmt.Errorf("workloads[%d]: pending workload must not have admittedAt", i)
+			}
+		case backend.WorkloadAdmitted:
+			if w.AdmittedAt == nil || w.AdmittedAt.Before(w.CreatedAt) || w.AdmittedAt.After(s.AsOf) {
+				return fmt.Errorf("workloads[%d]: admittedAt must be between createdAt and asOf", i)
+			}
+			admitted[w.ClusterQueue] += w.GPUs
+		default:
+			return fmt.Errorf("workloads[%d]: status %q must be %q or %q", i, w.Status, backend.WorkloadPending, backend.WorkloadAdmitted)
+		}
+	}
+	for name, used := range admitted {
+		if used > quota[name] {
+			return fmt.Errorf("clusterQueue %q: admitted gpus %d exceed gpuQuota %d", name, used, quota[name])
+		}
+	}
 	return nil
 }
 
@@ -128,4 +177,14 @@ func (b *Backend) SpotEvictions(_ context.Context, since time.Time) ([]backend.S
 		}
 	}
 	return out, nil
+}
+
+// ClusterQueues implements backend.Backend.
+func (b *Backend) ClusterQueues(_ context.Context) ([]backend.ClusterQueue, error) {
+	return b.Queues, nil
+}
+
+// Workloads implements backend.Backend.
+func (b *Backend) Workloads(_ context.Context) ([]backend.Workload, error) {
+	return b.Jobs, nil
 }
