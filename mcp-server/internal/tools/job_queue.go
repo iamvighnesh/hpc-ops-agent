@@ -35,11 +35,11 @@ type ClusterQueueStatus struct {
 	Name                 string            `json:"name"`
 	GPUQuota             int               `json:"gpuQuota"`
 	AdmittedWorkloads    int               `json:"admittedWorkloads"`
-	AdmittedGPUs         int               `json:"admittedGPUs"`
+	AdmittedGPUs         int               `json:"admittedGpus"`
 	PendingWorkloads     int               `json:"pendingWorkloads"`
-	PendingGPUs          int               `json:"pendingGPUs"`
+	PendingGPUs          int               `json:"pendingGpus"`
 	OldestPendingMinutes int               `json:"oldestPendingMinutes"`
-	Pending              []PendingWorkload `json:"pendingWorkloadsList"`
+	Pending              []PendingWorkload `json:"pending"`
 }
 
 // JobQueueOutput lists ClusterQueues in backend order
