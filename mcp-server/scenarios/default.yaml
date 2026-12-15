@@ -52,3 +52,95 @@ spotEvictions:
   - pool: gpu-spot
     node: gpu-spot-1
     time: 2026-12-12T11:05:00Z
+clusterQueues:
+  - name: gpu-training
+    gpuQuota: 64
+  - name: gpu-inference
+    gpuQuota: 16
+workloads:
+  - name: llm-pretrain-a
+    namespace: team-research
+    localQueue: research
+    clusterQueue: gpu-training
+    priority: 100
+    gpus: 16
+    status: admitted
+    createdAt: 2026-12-14T20:00:00Z
+    admittedAt: 2026-12-14T20:01:00Z
+  - name: llm-pretrain-b
+    namespace: team-research
+    localQueue: research
+    clusterQueue: gpu-training
+    priority: 100
+    gpus: 16
+    status: admitted
+    createdAt: 2026-12-14T21:00:00Z
+    admittedAt: 2026-12-14T21:02:00Z
+  - name: finetune-c
+    namespace: team-ml
+    localQueue: ml
+    clusterQueue: gpu-training
+    priority: 50
+    gpus: 8
+    status: admitted
+    createdAt: 2026-12-15T01:00:00Z
+    admittedAt: 2026-12-15T01:00:30Z
+  - name: finetune-d
+    namespace: team-ml
+    localQueue: ml
+    clusterQueue: gpu-training
+    priority: 50
+    gpus: 8
+    status: admitted
+    createdAt: 2026-12-15T03:30:00Z
+    admittedAt: 2026-12-15T03:31:00Z
+  - name: eval-e
+    namespace: team-ml
+    localQueue: ml
+    clusterQueue: gpu-training
+    priority: 10
+    gpus: 8
+    status: admitted
+    createdAt: 2026-12-15T05:00:00Z
+    admittedAt: 2026-12-15T05:00:10Z
+  - name: rl-sweep-1
+    namespace: team-research
+    localQueue: research
+    clusterQueue: gpu-training
+    priority: 100
+    gpus: 16
+    status: pending
+    createdAt: 2026-12-15T06:00:00Z
+  - name: finetune-f
+    namespace: team-ml
+    localQueue: ml
+    clusterQueue: gpu-training
+    priority: 50
+    gpus: 8
+    status: pending
+    createdAt: 2026-12-15T08:10:00Z
+  - name: eval-g
+    namespace: team-ml
+    localQueue: ml
+    clusterQueue: gpu-training
+    priority: 10
+    gpus: 4
+    status: pending
+    createdAt: 2026-12-15T08:30:00Z
+  - name: notebook-h
+    namespace: team-ml
+    localQueue: ml
+    clusterQueue: gpu-training
+    priority: 10
+    gpus: 1
+    status: pending
+    createdAt: 2026-12-15T08:50:00Z
+  - name: serve-llm
+    namespace: team-ml
+    localQueue: inference
+    clusterQueue: gpu-inference
+    priority: 200
+    gpus: 8
+    status: admitted
+    createdAt: 2026-12-14T08:00:00Z
+    admittedAt: 2026-12-14T08:00:05Z

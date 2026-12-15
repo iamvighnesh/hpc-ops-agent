@@ -13,4 +13,5 @@ func Register(s *mcp.Server, b backend.Backend) {
 	addClusterSummary(s, b)
 	addNodePoolStatus(s, b)
 	addSpotEvictionRisk(s, b)
+	addJobQueue(s, b)
 }
