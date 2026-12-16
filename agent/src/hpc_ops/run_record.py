@@ -3,9 +3,14 @@
 The record is the input for evals and debugging: the question, how the run ended, the
 answer, token usage, and every model turn and tool call in order. Provider-specific
 blocks (such as thinking signatures) are not written.
+
+Each record also says which code and prompt produced it: the package version, the git
+commit and whether the tree had uncommitted changes, and a hash of the system prompt.
 """
 
+import hashlib
 import json
+import subprocess
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -23,6 +28,10 @@ from hpc_ops.messages import (
 
 SCHEMA_VERSION = 1
 
+# The package's own folder: git commands run here, so the commit is the agent's,
+# whatever folder the CLI was started from.
+_PACKAGE_DIR = Path(__file__).resolve().parent
+
 
 @dataclass(frozen=True, slots=True)
 class RunSettings:
@@ -34,11 +43,50 @@ class RunSettings:
     max_turns: int
 
 
+@dataclass(frozen=True, slots=True)
+class Provenance:
+    """Which code and prompt produced a run. None means it could not be determined."""
+
+    commit: str | None
+    dirty: bool | None
+    prompt_sha256: str
+
+
+def current_provenance(system_prompt: str, repo_dir: Path = _PACKAGE_DIR) -> Provenance:
+    """Return the git commit and dirty state of repo_dir, and the prompt's SHA-256.
+
+    Outside a git checkout, or without git installed, commit and dirty are None.
+    """
+    commit = _git(repo_dir, "rev-parse", "--short", "HEAD")
+    status = _git(repo_dir, "status", "--porcelain", "--untracked-files=no")
+    return Provenance(
+        commit=commit or None,
+        dirty=None if status is None else status != "",
+        prompt_sha256=hashlib.sha256(system_prompt.encode("utf-8")).hexdigest(),
+    )
+
+
+def _git(repo_dir: Path, *args: str) -> str | None:
+    """Run a read-only git command and return its output, or None if it fails."""
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo_dir), *args],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return completed.stdout.strip()
+
+
 def build_record(
     question: str,
     result: AgentResult,
     settings: RunSettings,
     *,
+    provenance: Provenance,
     started_at: datetime,
     duration_seconds: float,
     run_id: str | None = None,
@@ -50,6 +98,9 @@ def build_record(
         "startedAt": started_at.astimezone(UTC).isoformat(timespec="seconds"),
         "durationSeconds": round(duration_seconds, 3),
         "agentVersion": __version__,
+        "agentCommit": provenance.commit,
+        "agentDirty": provenance.dirty,
+        "promptSha256": provenance.prompt_sha256,
         "settings": {
             "model": settings.model,
             "effort": settings.effort,
