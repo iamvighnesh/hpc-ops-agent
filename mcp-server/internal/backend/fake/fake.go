@@ -84,6 +84,9 @@ func validate(s Scenario) error {
 		if p.GPUAllocated > p.GPUCapacity {
 			return fmt.Errorf("pool %q: gpuAllocated %d exceeds gpuCapacity %d", p.Name, p.GPUAllocated, p.GPUCapacity)
 		}
+		if err := validateNotReady(p, s.AsOf); err != nil {
+			return err
+		}
 		detail[p.Name] = p
 	}
 	if len(detail) != len(s.Cluster.Pools) {
@@ -221,6 +224,32 @@ func applyQueueDefaults(queues []backend.ClusterQueue) {
 			queues[i].WithinQueuePreemption = backend.PreemptNever
 		}
 	}
+}
+
+// validateNotReady checks that a pool lists exactly its not-ready nodes,
+// and that their GPUs fit within the pool's totals.
+func validateNotReady(p backend.NodePoolStatus, asOf time.Time) error {
+	if got, want := len(p.NotReadyNodes), p.Nodes-p.ReadyNodes; got != want {
+		return fmt.Errorf("pool %q: notReadyNodes lists %d nodes, want nodes - readyNodes = %d", p.Name, got, want)
+	}
+	var capacity, allocated int
+	for i, n := range p.NotReadyNodes {
+		if n.Name == "" || n.Reason == "" {
+			return fmt.Errorf("pool %q: notReadyNodes[%d]: name and reason are required", p.Name, i)
+		}
+		if n.Since.IsZero() || n.Since.After(asOf) {
+			return fmt.Errorf("pool %q: notReadyNodes[%d]: since must be set and not after asOf", p.Name, i)
+		}
+		if n.GPUAllocated < 0 || n.GPUAllocated > n.GPUCapacity {
+			return fmt.Errorf("pool %q: notReadyNodes[%d]: gpuAllocated must be between 0 and gpuCapacity", p.Name, i)
+		}
+		capacity += n.GPUCapacity
+		allocated += n.GPUAllocated
+	}
+	if capacity > p.GPUCapacity || allocated > p.GPUAllocated {
+		return fmt.Errorf("pool %q: notReadyNodes GPUs exceed the pool's totals", p.Name)
+	}
+	return nil
 }
 
 // validateQueues checks queue policies, that every workload points at a

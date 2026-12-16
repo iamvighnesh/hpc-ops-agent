@@ -25,8 +25,10 @@ nodePools:
 - name: spot
   spot: true
   nodes: 2
+  readyNodes: 2
 - name: od
   nodes: 1
+  readyNodes: 1
 `
 
 // queueYAML is a valid scenario with one ClusterQueue of 8 GPUs and an
@@ -97,6 +99,17 @@ func TestParse(t *testing.T) {
 			name:    "more ready nodes than nodes",
 			yaml:    "name: x\ncluster:\n  pools:\n  - name: gpu\n    nodeCount: 2\nnodePools:\n- name: gpu\n  nodes: 2\n  readyNodes: 3\n",
 			wantErr: "readyNodes 3 exceeds nodes 2",
+		},
+		{
+			name:    "not-ready node missing",
+			yaml:    "name: x\nasOf: 2026-12-15T09:00:00Z\nnodePools:\n- {name: gpu, nodes: 2, readyNodes: 1}\n",
+			wantErr: "notReadyNodes lists 0 nodes, want nodes - readyNodes = 1",
+		},
+		{
+			name: "not-ready node over pool GPUs",
+			yaml: "name: x\nasOf: 2026-12-15T09:00:00Z\nnodePools:\n- name: gpu\n  nodes: 1\n  gpuCapacity: 8\n" +
+				"  notReadyNodes:\n  - {name: gpu-1, reason: KubeletNotReady, since: 2026-12-15T08:00:00Z, gpuCapacity: 16}\n",
+			wantErr: "notReadyNodes GPUs exceed",
 		},
 		{
 			name:    "eviction in on-demand pool",
