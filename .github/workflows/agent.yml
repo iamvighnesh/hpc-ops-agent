@@ -58,7 +58,7 @@ jobs:
 
       - name: Lint
         run: uv run ruff check --output-format=github .
-      
+
       - name: Type check
         run: uv run mypy
 
