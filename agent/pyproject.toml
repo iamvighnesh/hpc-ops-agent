@@ -5,7 +5,9 @@ description = "Agent orchestrator that answers HPC and GPU cluster operations qu
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "mcp>=2.3,<3",
+]
 
 [project.scripts]
 hpc-ops = "hpc_ops.cli:main"
