@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
-
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 )
 
 const (

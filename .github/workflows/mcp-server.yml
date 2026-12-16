@@ -42,6 +42,15 @@ jobs:
             exit 1
           fi
 
+      - name: Check import grouping
+        run: |
+          misgrouped="$(go run golang.org/x/tools/cmd/goimports@v0.54.0 -local github.com/iamvighnesh/hpc-ops-agent -l .)"
+          if [ -n "$misgrouped" ]; then
+            echo "These files need goimports -local github.com/iamvighnesh/hpc-ops-agent:"
+            echo "$misgrouped"
+            exit 1
+          fi
+
       - name: Check go.mod and go.sum are tidy
         run: go mod tidy -diff
 

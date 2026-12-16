@@ -7,11 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/scenarios"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // failingBackend lets a test check how the tool reports backend errors.

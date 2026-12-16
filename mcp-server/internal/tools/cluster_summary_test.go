@@ -4,9 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestGetClusterSummary(t *testing.T) {
