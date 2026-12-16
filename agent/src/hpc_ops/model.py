@@ -1,0 +1,57 @@
+"""The interface every model provider implements, and a scripted fake for tests."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from hpc_ops.mcp_tools import ToolSpec
+from hpc_ops.messages import AssistantMessage, Message
+
+
+class ModelClient(Protocol):
+    """Sends a conversation to a model and returns its next message."""
+
+    @property
+    def model(self) -> str:
+        """The model identifier, recorded with every run."""
+        ...
+
+    async def complete(
+        self,
+        *,
+        system: str,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+    ) -> AssistantMessage:
+        """Return the model's response to the conversation so far."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    """What a FakeModel was asked, kept so tests can assert on it."""
+
+    system: str
+    messages: tuple[Message, ...]
+    tools: tuple[ToolSpec, ...]
+
+
+@dataclass
+class FakeModel:
+    """A ModelClient that returns scripted replies in order, for tests."""
+
+    replies: list[AssistantMessage]
+    model: str = "fake"
+    requests: list[Request] = field(default_factory=list)
+
+    async def complete(
+        self,
+        *,
+        system: str,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+    ) -> AssistantMessage:
+        self.requests.append(Request(system, tuple(messages), tuple(tools)))
+        if not self.replies:
+            raise AssertionError("FakeModel has no scripted replies left")
+        return self.replies.pop(0)
