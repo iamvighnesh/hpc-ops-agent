@@ -1,7 +1,12 @@
+import json
+from pathlib import Path
+
 import pytest
 
-from hpc_ops import __version__
+from hpc_ops import __version__, cli
 from hpc_ops.cli import main
+from hpc_ops.messages import AssistantMessage, ToolCall, Usage
+from hpc_ops.model import FakeModel
 
 
 def test_version_flag_prints_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -27,3 +32,37 @@ def test_ask_without_server_binary_explains_how_to_build_it(
 
     assert exc.value.code == 2
     assert "go build -o bin/hpc-ops-mcp ./cmd/server" in capsys.readouterr().err
+
+
+def test_ask_rejects_a_turn_limit_below_one(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["ask", "q", "--server", "unused", "--max-turns", "0"])
+
+    assert exc.value.code == 2
+    assert "must be at least 1" in capsys.readouterr().err
+
+
+def test_ask_prints_the_answer_and_records_the_run(
+    server_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    call = ToolCall("call_1", "get_job_queue", {})
+    replies = [
+        AssistantMessage("", (call,), "tool_use", Usage(100, 20)),
+        AssistantMessage("rl-sweep-1 waits on quota.", usage=Usage(200, 40)),
+    ]
+    monkeypatch.setattr(cli, "AnthropicModel", lambda *args, **kwargs: FakeModel(replies))
+    record_path = tmp_path / "runs.jsonl"
+
+    code = main(["ask", "Why?", "--server", str(server_binary), "--record", str(record_path)])
+
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert out == "rl-sweep-1 waits on quota.\n"
+    assert "-> get_job_queue {} [ok]" in err
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    assert record["outcome"] == "answered"
+    assert record["usage"]["inputTokens"] == 300
+    assert record["settings"]["effort"] == "high"

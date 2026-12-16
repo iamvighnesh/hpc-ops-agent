@@ -11,6 +11,7 @@ from hpc_ops.messages import (
     AssistantMessage,
     ToolResult,
     ToolResultsMessage,
+    Usage,
     UserMessage,
 )
 
@@ -132,6 +133,8 @@ async def test_sends_recommended_request_settings() -> None:
     assert reply.text == "Hello"
     assert reply.stop == "end_turn"
     assert reply.tool_calls == ()
+    assert reply.usage == Usage(input_tokens=10, output_tokens=5)
+    assert reply.model == "claude-opus-5-5"
 
 
 @pytest.mark.anyio

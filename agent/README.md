@@ -23,4 +23,6 @@ export HPC_OPS_MCP_SERVER="$PWD/../mcp-server/bin/hpc-ops-mcp"
 uv run hpc-ops ask "Why is rl-sweep-1 still pending?"
 ```
 
-Tool calls are printed to stderr and the answer to stdout. The cluster data comes from the simulated `default` scenario; choose another with `--scenario`.
+Tool calls and token usage are printed to stderr and the answer to stdout. The cluster data comes from the simulated `default` scenario; choose another with `--scenario`.
+
+Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--record`, turn off with `--no-record`). A record holds the settings, outcome, answer, token usage, and every model turn and tool call. The `runs/` folder is not committed.

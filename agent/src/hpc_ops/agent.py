@@ -6,10 +6,12 @@ from typing import Any, Literal, Protocol
 
 from hpc_ops.mcp_tools import ToolOutput, ToolSpec
 from hpc_ops.messages import (
+    AssistantMessage,
     Message,
     ToolCall,
     ToolResult,
     ToolResultsMessage,
+    Usage,
     UserMessage,
 )
 from hpc_ops.model import ModelClient
@@ -50,6 +52,12 @@ class AgentResult:
     answer: str
     turns: int
     messages: tuple[Message, ...]
+
+    @property
+    def usage(self) -> Usage:
+        """Total tokens across every model call in the run."""
+        replies = (m.usage for m in self.messages if isinstance(m, AssistantMessage))
+        return sum(replies, Usage())
 
 
 async def run_agent(
