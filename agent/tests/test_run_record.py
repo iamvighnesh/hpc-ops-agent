@@ -1,6 +1,10 @@
+import hashlib
 import json
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+
+import pytest
 
 from hpc_ops.agent import AgentResult
 from hpc_ops.mcp_tools import ToolOutput
@@ -12,7 +16,13 @@ from hpc_ops.messages import (
     Usage,
     UserMessage,
 )
-from hpc_ops.run_record import RunSettings, append_record, build_record
+from hpc_ops.run_record import (
+    Provenance,
+    RunSettings,
+    append_record,
+    build_record,
+    current_provenance,
+)
 
 CALL = ToolCall("call_1", "get_job_queue", {"clusterQueue": "gpu-training"})
 RESULT = AgentResult(
@@ -39,6 +49,7 @@ RESULT = AgentResult(
 )
 SETTINGS = RunSettings(model="claude-opus-5-5", effort="high", scenario="default", max_turns=10)
 STARTED = datetime(2026, 12, 16, 17, 0, tzinfo=UTC)
+PROVENANCE = Provenance(commit="abc1234", dirty=False, prompt_sha256="0" * 64)
 
 
 def test_record_has_settings_outcome_usage_and_conversation() -> None:
@@ -46,6 +57,7 @@ def test_record_has_settings_outcome_usage_and_conversation() -> None:
         "Why is rl-sweep-1 pending?",
         RESULT,
         SETTINGS,
+        provenance=PROVENANCE,
         started_at=STARTED,
         duration_seconds=12.3456,
         run_id="run-1",
@@ -55,6 +67,9 @@ def test_record_has_settings_outcome_usage_and_conversation() -> None:
     assert record["runId"] == "run-1"
     assert record["startedAt"] == "2026-12-16T17:00:00+00:00"
     assert record["durationSeconds"] == 12.346
+    assert record["agentCommit"] == "abc1234"
+    assert record["agentDirty"] is False
+    assert record["promptSha256"] == "0" * 64
     assert record["settings"] == {
         "model": "claude-opus-5-5",
         "effort": "high",
@@ -89,9 +104,70 @@ def test_append_record_writes_one_line_per_run(tmp_path: Path) -> None:
 
     for run_id in ("run-1", "run-2"):
         record = build_record(
-            "q", RESULT, SETTINGS, started_at=STARTED, duration_seconds=1.0, run_id=run_id
+            "q",
+            RESULT,
+            SETTINGS,
+            provenance=PROVENANCE,
+            started_at=STARTED,
+            duration_seconds=1.0,
+            run_id=run_id,
         )
         append_record(path, record)
 
     lines = path.read_text(encoding="utf-8").splitlines()
     assert [json.loads(line)["runId"] for line in lines] == ["run-1", "run-2"]
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.com",
+            *args,
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A git repository with one committed file."""
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "a.txt").write_text("one\n", encoding="utf-8")
+    _git(tmp_path, "add", "a.txt")
+    _git(tmp_path, "commit", "-q", "-m", "init")
+    return tmp_path
+
+
+def test_provenance_hashes_the_prompt(tmp_path: Path) -> None:
+    provenance = current_provenance("You are an agent.", tmp_path)
+
+    assert provenance.prompt_sha256 == hashlib.sha256(b"You are an agent.").hexdigest()
+
+
+def test_provenance_outside_a_repository_is_unknown(tmp_path: Path) -> None:
+    provenance = current_provenance("p", tmp_path)
+
+    assert provenance.commit is None
+    assert provenance.dirty is None
+
+
+def test_provenance_reports_commit_and_clean_tree(repo: Path) -> None:
+    provenance = current_provenance("p", repo)
+
+    assert provenance.commit is not None
+    assert len(provenance.commit) >= 7
+    assert provenance.dirty is False
+
+
+def test_provenance_reports_uncommitted_changes(repo: Path) -> None:
+    (repo / "a.txt").write_text("two\n", encoding="utf-8")
+    (repo / "untracked.txt").write_text("ignored\n", encoding="utf-8")
+
+    assert current_provenance("p", repo).dirty is True

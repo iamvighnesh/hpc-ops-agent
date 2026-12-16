@@ -14,11 +14,11 @@ from typing import get_args
 import anthropic
 
 from hpc_ops import __version__
-from hpc_ops.agent import DEFAULT_MAX_TURNS, run_agent
+from hpc_ops.agent import DEFAULT_MAX_TURNS, SYSTEM_PROMPT, run_agent
 from hpc_ops.anthropic_model import DEFAULT_EFFORT, DEFAULT_MODEL, AnthropicModel, Effort
 from hpc_ops.mcp_tools import McpTools, ToolOutput
 from hpc_ops.messages import ToolCall
-from hpc_ops.run_record import RunSettings, append_record, build_record
+from hpc_ops.run_record import RunSettings, append_record, build_record, current_provenance
 
 SERVER_ENV = "HPC_OPS_MCP_SERVER"
 DEFAULT_RECORD = Path("runs/runs.jsonl")
@@ -110,7 +110,12 @@ async def _ask(args: argparse.Namespace) -> int:
     if not args.no_record:
         settings = RunSettings(args.model, args.effort, args.scenario, args.max_turns)
         record = build_record(
-            args.question, result, settings, started_at=started_at, duration_seconds=duration
+            args.question,
+            result,
+            settings,
+            provenance=current_provenance(SYSTEM_PROMPT),
+            started_at=started_at,
+            duration_seconds=duration,
         )
         append_record(args.record, record)
         print(f"hpc-ops: run {record['runId']} recorded in {args.record}", file=sys.stderr)
