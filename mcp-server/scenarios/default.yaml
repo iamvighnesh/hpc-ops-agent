@@ -166,3 +166,10 @@ costs:
   - {date: 2026-12-14T00:00:00Z, namespace: team-research, gpuCost: 2304, cpuCost: 96, ramCost: 48, storageCost: 9, networkCost: 3}
   - {date: 2026-12-14T00:00:00Z, namespace: team-ml, gpuCost: 2304, cpuCost: 120, ramCost: 60, storageCost: 14, networkCost: 4}
   - {date: 2026-12-14T00:00:00Z, namespace: __idle__, gpuCost: 1152, cpuCost: 40, ramCost: 20, storageCost: 0, networkCost: 0}
+gpuUsage:
+  - {namespace: team-research, workload: llm-pretrain-a, pool: gpu-ondemand, gpus: 16, avgUtilPercent: 92, avgMemoryUsedPercent: 85}
+  - {namespace: team-research, workload: llm-pretrain-b, pool: gpu-spot, gpus: 16, avgUtilPercent: 88, avgMemoryUsedPercent: 83}
+  - {namespace: team-ml, workload: finetune-c, pool: gpu-ondemand, gpus: 8, avgUtilPercent: 71, avgMemoryUsedPercent: 60}
+  - {namespace: team-ml, workload: finetune-d, pool: gpu-spot, gpus: 8, avgUtilPercent: 64, avgMemoryUsedPercent: 58}
+  - {namespace: team-ml, workload: eval-e, pool: gpu-spot, gpus: 8, avgUtilPercent: 12, avgMemoryUsedPercent: 20}
+  - {namespace: team-ml, workload: serve-llm, pool: gpu-spot, gpus: 8, avgUtilPercent: 35, avgMemoryUsedPercent: 70}

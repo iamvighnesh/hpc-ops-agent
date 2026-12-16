@@ -7,11 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/scenarios"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // failingBackend lets a test check how the tool reports backend errors.
@@ -42,6 +43,10 @@ func (failingBackend) Workloads(context.Context) ([]backend.Workload, error) {
 }
 
 func (failingBackend) CostAllocations(context.Context, time.Time, time.Time) ([]backend.CostAllocation, error) {
+	return nil, errUnavailable
+}
+
+func (failingBackend) GPUUsage(context.Context) ([]backend.GPUUsage, error) {
 	return nil, errUnavailable
 }
 

@@ -15,4 +15,5 @@ func Register(s *mcp.Server, b backend.Backend) {
 	addSpotEvictionRisk(s, b)
 	addJobQueue(s, b)
 	addCostSummary(s, b)
+	addGPUUtilization(s, b)
 }
