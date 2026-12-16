@@ -52,13 +52,22 @@ spotEvictions:
   - pool: gpu-spot
     node: gpu-spot-1
     time: 2026-12-12T11:05:00Z
+# Neither queue is in a cohort, so neither can borrow the other's unused
+# quota. gpu-training is StrictFIFO and never preempts: a pending head
+# workload that does not fit blocks every workload behind it.
 clusterQueues:
   - name: gpu-training
     gpuQuota: 64
+    queueingStrategy: StrictFIFO
+    withinQueuePreemption: Never
   - name: gpu-inference
     gpuQuota: 16
+    queueingStrategy: BestEffortFIFO
+    withinQueuePreemption: Never
+# workloadName is the Kueue Workload object; the hash suffixes are made up.
 workloads:
   - name: llm-pretrain-a
+    workloadName: job-llm-pretrain-a-4b7e1
     namespace: team-research
     localQueue: research
     clusterQueue: gpu-training
@@ -68,6 +77,7 @@ workloads:
     createdAt: 2026-12-14T20:00:00Z
     admittedAt: 2026-12-14T20:01:00Z
   - name: llm-pretrain-b
+    workloadName: job-llm-pretrain-b-9c2d0
     namespace: team-research
     localQueue: research
     clusterQueue: gpu-training
@@ -77,6 +87,7 @@ workloads:
     createdAt: 2026-12-14T21:00:00Z
     admittedAt: 2026-12-14T21:02:00Z
   - name: finetune-c
+    workloadName: job-finetune-c-1a5f3
     namespace: team-ml
     localQueue: ml
     clusterQueue: gpu-training
@@ -86,6 +97,7 @@ workloads:
     createdAt: 2026-12-15T01:00:00Z
     admittedAt: 2026-12-15T01:00:30Z
   - name: finetune-d
+    workloadName: job-finetune-d-e80b6
     namespace: team-ml
     localQueue: ml
     clusterQueue: gpu-training
@@ -95,6 +107,7 @@ workloads:
     createdAt: 2026-12-15T03:30:00Z
     admittedAt: 2026-12-15T03:31:00Z
   - name: eval-e
+    workloadName: job-eval-e-73c9a
     namespace: team-ml
     localQueue: ml
     clusterQueue: gpu-training
@@ -104,6 +117,7 @@ workloads:
     createdAt: 2026-12-15T05:00:00Z
     admittedAt: 2026-12-15T05:00:10Z
   - name: rl-sweep-1
+    workloadName: job-rl-sweep-1-6c1f2
     namespace: team-research
     localQueue: research
     clusterQueue: gpu-training
@@ -112,6 +126,7 @@ workloads:
     status: pending
     createdAt: 2026-12-15T06:00:00Z
   - name: finetune-f
+    workloadName: job-finetune-f-b4e57
     namespace: team-ml
     localQueue: ml
     clusterQueue: gpu-training
@@ -120,6 +135,7 @@ workloads:
     status: pending
     createdAt: 2026-12-15T08:10:00Z
   - name: eval-g
+    workloadName: job-eval-g-2d9a8
     namespace: team-ml
     localQueue: ml
     clusterQueue: gpu-training
@@ -128,6 +144,7 @@ workloads:
     status: pending
     createdAt: 2026-12-15T08:30:00Z
   - name: notebook-h
+    workloadName: job-notebook-h-f05c4
     namespace: team-ml
     localQueue: ml
     clusterQueue: gpu-training
@@ -136,6 +153,7 @@ workloads:
     status: pending
     createdAt: 2026-12-15T08:50:00Z
   - name: serve-llm
+    workloadName: job-serve-llm-8a3e1
     namespace: team-ml
     localQueue: inference
     clusterQueue: gpu-inference

@@ -2,6 +2,7 @@ package tools_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,16 +26,17 @@ func TestGetJobQueue(t *testing.T) {
 
 	training := got.Queues[0]
 	want := tools.ClusterQueueStatus{
-		Name: "gpu-training", GPUQuota: 64,
+		Name: "gpu-training", Cohort: "",
+		QueueingStrategy: "StrictFIFO", WithinQueuePreemption: "Never",
+		GPUQuota: 64, FreeGPUs: 8,
 		AdmittedWorkloads: 5, AdmittedGPUs: 56,
 		PendingWorkloads: 4, PendingGPUs: 29,
 		OldestPendingMinutes: 180,
 	}
-	if training.Name != want.Name || training.GPUQuota != want.GPUQuota ||
-		training.AdmittedWorkloads != want.AdmittedWorkloads || training.AdmittedGPUs != want.AdmittedGPUs ||
-		training.PendingWorkloads != want.PendingWorkloads || training.PendingGPUs != want.PendingGPUs ||
-		training.OldestPendingMinutes != want.OldestPendingMinutes {
-		t.Errorf("gpu-training = %+v, want counts %+v", training, want)
+	counts := training
+	counts.Pending, counts.Admitted = nil, nil
+	if !reflect.DeepEqual(counts, want) {
+		t.Errorf("gpu-training = %+v, want %+v", counts, want)
 	}
 
 	// Priority first, then oldest: eval-g (08:30) before notebook-h (08:50).
@@ -46,6 +48,25 @@ func TestGetJobQueue(t *testing.T) {
 		if training.Pending[i].Name != name {
 			t.Errorf("pending[%d] = %q, want %q", i, training.Pending[i].Name, name)
 		}
+	}
+	if got := training.Pending[0].WorkloadName; got != "job-rl-sweep-1-6c1f2" {
+		t.Errorf("pending[0].workloadName = %q, want job-rl-sweep-1-6c1f2", got)
+	}
+
+	// Lowest priority first, then most recently admitted: finetune-d
+	// (03:31) before finetune-c (01:00), llm-pretrain-b before -a.
+	wantAdmitted := []string{"eval-e", "finetune-d", "finetune-c", "llm-pretrain-b", "llm-pretrain-a"}
+	if len(training.Admitted) != len(wantAdmitted) {
+		t.Fatalf("got %d admitted, want %d", len(training.Admitted), len(wantAdmitted))
+	}
+	for i, name := range wantAdmitted {
+		if training.Admitted[i].Name != name {
+			t.Errorf("admitted[%d] = %q, want %q", i, training.Admitted[i].Name, name)
+		}
+	}
+	evalE := training.Admitted[0]
+	if evalE.WorkloadName != "job-eval-e-73c9a" || evalE.AdmittedMinutes != 239 {
+		t.Errorf("eval-e = %+v, want workloadName job-eval-e-73c9a and 239 admitted minutes", evalE)
 	}
 
 	inference := got.Queues[1]

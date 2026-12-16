@@ -52,6 +52,7 @@ func Parse(data []byte) (*Backend, error) {
 	if s.Name == "" {
 		return nil, errors.New("parse scenario: name is required")
 	}
+	applyQueueDefaults(s.ClusterQueues)
 	if err := validate(s); err != nil {
 		return nil, fmt.Errorf("parse scenario %q: %w", s.Name, err)
 	}
@@ -119,6 +120,9 @@ func validate(s Scenario) error {
 	}
 
 	if err := validateQueues(s); err != nil {
+		return err
+	}
+	if err := validateWorkloadNames(s.Workloads); err != nil {
 		return err
 	}
 
@@ -206,13 +210,40 @@ func validateCosts(s Scenario) error {
 	return nil
 }
 
-// validateQueues checks that every workload points at a known ClusterQueue,
-// has consistent timestamps, and that admitted work fits within quota.
+// applyQueueDefaults fills in the policies a scenario leaves out with
+// Kueue's own defaults, so scenarios only spell out what differs.
+func applyQueueDefaults(queues []backend.ClusterQueue) {
+	for i := range queues {
+		if queues[i].QueueingStrategy == "" {
+			queues[i].QueueingStrategy = backend.BestEffortFIFO
+		}
+		if queues[i].WithinQueuePreemption == "" {
+			queues[i].WithinQueuePreemption = backend.PreemptNever
+		}
+	}
+}
+
+// validateQueues checks queue policies, that every workload points at a
+// known ClusterQueue, has consistent timestamps, and that admitted work
+// fits within quota.
 func validateQueues(s Scenario) error {
 	quota := make(map[string]int, len(s.ClusterQueues))
 	for _, q := range s.ClusterQueues {
 		if q.GPUQuota < 0 {
 			return fmt.Errorf("clusterQueue %q: gpuQuota must not be negative", q.Name)
+		}
+		switch q.QueueingStrategy {
+		case backend.StrictFIFO, backend.BestEffortFIFO:
+		default:
+			return fmt.Errorf("clusterQueue %q: queueingStrategy %q must be %q or %q",
+				q.Name, q.QueueingStrategy, backend.StrictFIFO, backend.BestEffortFIFO)
+		}
+		switch q.WithinQueuePreemption {
+		case backend.PreemptNever, backend.PreemptLowerPriority, backend.PreemptLowerOrNewerEqualPriority:
+		default:
+			return fmt.Errorf("clusterQueue %q: withinQueuePreemption %q must be %q, %q or %q",
+				q.Name, q.WithinQueuePreemption,
+				backend.PreemptNever, backend.PreemptLowerPriority, backend.PreemptLowerOrNewerEqualPriority)
 		}
 		quota[q.Name] = q.GPUQuota
 	}
@@ -245,6 +276,24 @@ func validateQueues(s Scenario) error {
 		if used > quota[name] {
 			return fmt.Errorf("clusterQueue %q: admitted gpus %d exceed gpuQuota %d", name, used, quota[name])
 		}
+	}
+	return nil
+}
+
+// validateWorkloadNames checks that every workload names its Kueue Workload
+// object, and that no two workloads in a namespace share that name.
+func validateWorkloadNames(workloads []backend.Workload) error {
+	type key struct{ namespace, name string }
+	seen := make(map[key]bool, len(workloads))
+	for i, w := range workloads {
+		if w.WorkloadName == "" {
+			return fmt.Errorf("workloads[%d]: workloadName is required", i)
+		}
+		k := key{w.Namespace, w.WorkloadName}
+		if seen[k] {
+			return fmt.Errorf("workloads[%d]: duplicate workloadName %q in namespace %q", i, w.WorkloadName, w.Namespace)
+		}
+		seen[k] = true
 	}
 	return nil
 }

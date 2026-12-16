@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/scenarios"
 )
@@ -67,7 +68,7 @@ clusterQueues:
 - name: q
   gpuQuota: 8
 workloads:
-- {name: w, namespace: ns, clusterQueue: q, status: admitted, gpus: 4, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}
+- {name: w, workloadName: job-w-1, namespace: ns, clusterQueue: q, status: admitted, gpus: 4, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}
 gpuUsage:
 `
 
@@ -130,6 +131,28 @@ func TestParse(t *testing.T) {
 			wantErr: "admitted gpus 12 exceed gpuQuota 8",
 		},
 		{
+			name:    "unknown queueing strategy",
+			yaml:    "name: x\nasOf: 2026-12-15T09:00:00Z\nclusterQueues:\n- {name: q, queueingStrategy: FIFO}\n",
+			wantErr: `queueingStrategy "FIFO" must be`,
+		},
+		{
+			name:    "unknown preemption policy",
+			yaml:    "name: x\nasOf: 2026-12-15T09:00:00Z\nclusterQueues:\n- {name: q, withinQueuePreemption: Always}\n",
+			wantErr: `withinQueuePreemption "Always" must be`,
+		},
+		{
+			name:    "missing workloadName",
+			yaml:    queueYAML + "- {name: a, clusterQueue: q, status: pending, createdAt: 2026-12-15T08:00:00Z}\n",
+			wantErr: "workloads[0]: workloadName is required",
+		},
+		{
+			name: "duplicate workloadName",
+			yaml: queueYAML +
+				"- {name: a, workloadName: job-a-1, namespace: ns, clusterQueue: q, status: pending, createdAt: 2026-12-15T08:00:00Z}\n" +
+				"- {name: b, workloadName: job-a-1, namespace: ns, clusterQueue: q, status: pending, createdAt: 2026-12-15T08:00:00Z}\n",
+			wantErr: `duplicate workloadName "job-a-1" in namespace "ns"`,
+		},
+		{
 			name:    "cost date not midnight",
 			yaml:    costYAML + "- {date: 2026-12-14T12:00:00Z, namespace: a, gpuCost: 1}\n",
 			wantErr: "date must be midnight UTC",
@@ -175,6 +198,24 @@ func TestParse(t *testing.T) {
 				t.Fatalf("error = %v, want it to contain %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestParseQueueDefaults checks that a queue without policies gets Kueue's
+// defaults: BestEffortFIFO and no preemption within the queue.
+func TestParseQueueDefaults(t *testing.T) {
+	b, err := fake.Parse([]byte(queueYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	queues, err := b.ClusterQueues(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := queues[0]
+	if q.QueueingStrategy != backend.BestEffortFIFO || q.WithinQueuePreemption != backend.PreemptNever {
+		t.Errorf("policies = %q, %q; want %q, %q",
+			q.QueueingStrategy, q.WithinQueuePreemption, backend.BestEffortFIFO, backend.PreemptNever)
 	}
 }
 
