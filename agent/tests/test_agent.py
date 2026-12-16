@@ -12,6 +12,7 @@ from hpc_ops.messages import (
     ToolCall,
     ToolResult,
     ToolResultsMessage,
+    Usage,
     UserMessage,
 )
 from hpc_ops.model import FakeModel
@@ -113,6 +114,17 @@ async def test_stops_at_the_turn_limit() -> None:
     assert result.outcome == "turn_limit"
     assert result.turns == 3
     assert len(tools.calls) == 3
+
+
+@pytest.mark.anyio
+async def test_sums_token_usage_across_model_calls() -> None:
+    first = AssistantMessage("", (QUEUE_CALL,), "tool_use", Usage(100, 20, 50, 0))
+    model = FakeModel([first, AssistantMessage("done", usage=Usage(200, 40, 0, 10))])
+    tools = FakeTools({"get_job_queue": QUEUE_OUTPUT})
+
+    result = await run_agent("q", model=model, tools=tools)
+
+    assert result.usage == Usage(300, 60, 50, 10)
 
 
 @pytest.mark.anyio

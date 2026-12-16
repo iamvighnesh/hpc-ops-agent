@@ -5,18 +5,31 @@ import asyncio
 import json
 import os
 import sys
+import time
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import get_args
 
 import anthropic
 
 from hpc_ops import __version__
 from hpc_ops.agent import DEFAULT_MAX_TURNS, run_agent
-from hpc_ops.anthropic_model import DEFAULT_MODEL, AnthropicModel
+from hpc_ops.anthropic_model import DEFAULT_EFFORT, DEFAULT_MODEL, AnthropicModel, Effort
 from hpc_ops.mcp_tools import McpTools, ToolOutput
 from hpc_ops.messages import ToolCall
+from hpc_ops.run_record import RunSettings, append_record, build_record
 
 SERVER_ENV = "HPC_OPS_MCP_SERVER"
+DEFAULT_RECORD = Path("runs/runs.jsonl")
+
+
+def positive_int(value: str) -> int:
+    """argparse type for integers of at least 1."""
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {number}")
+    return number
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,11 +51,18 @@ def build_parser() -> argparse.ArgumentParser:
     ask.add_argument("--model", default=DEFAULT_MODEL, help="Claude model id")
     ask.add_argument(
         "--effort",
-        default="high",
-        choices=["low", "medium", "high", "xhigh", "max"],
+        default=DEFAULT_EFFORT,
+        choices=get_args(Effort.__value__),
         help="model effort level",
     )
-    ask.add_argument("--max-turns", type=int, default=DEFAULT_MAX_TURNS)
+    ask.add_argument("--max-turns", type=positive_int, default=DEFAULT_MAX_TURNS)
+    ask.add_argument(
+        "--record",
+        type=Path,
+        default=DEFAULT_RECORD,
+        help=f"JSONL file each run is appended to (default: {DEFAULT_RECORD})",
+    )
+    ask.add_argument("--no-record", action="store_true", help="do not record the run")
     return parser
 
 
@@ -67,6 +87,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 async def _ask(args: argparse.Namespace) -> int:
     model = AnthropicModel(args.model, effort=args.effort)
+    started_at = datetime.now(UTC)
+    start = time.perf_counter()
     async with McpTools(args.server, ["-scenario", args.scenario]) as tools:
         result = await run_agent(
             args.question,
@@ -75,8 +97,23 @@ async def _ask(args: argparse.Namespace) -> int:
             max_turns=args.max_turns,
             on_tool_call=_print_tool_call,
         )
+    duration = time.perf_counter() - start
+
     if result.answer:
         print(result.answer)
+    usage = result.usage
+    print(
+        f"hpc-ops: {result.turns} turns, {usage.input_tokens} input and "
+        f"{usage.output_tokens} output tokens",
+        file=sys.stderr,
+    )
+    if not args.no_record:
+        settings = RunSettings(args.model, args.effort, args.scenario, args.max_turns)
+        record = build_record(
+            args.question, result, settings, started_at=started_at, duration_seconds=duration
+        )
+        append_record(args.record, record)
+        print(f"hpc-ops: run {record['runId']} recorded in {args.record}", file=sys.stderr)
     if result.outcome != "answered":
         print(f"hpc-ops: stopped after {result.turns} turns: {result.outcome}", file=sys.stderr)
         return 1

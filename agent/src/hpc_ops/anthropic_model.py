@@ -20,6 +20,7 @@ from hpc_ops.messages import (
     StopReason,
     ToolCall,
     ToolResultsMessage,
+    Usage,
     UserMessage,
 )
 
@@ -27,6 +28,8 @@ DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+DEFAULT_EFFORT: Effort = "high"
 
 
 class AnthropicModel:
@@ -40,7 +43,7 @@ class AnthropicModel:
         self,
         model: str = DEFAULT_MODEL,
         *,
-        effort: Effort = "high",
+        effort: Effort = DEFAULT_EFFORT,
         max_tokens: int = 16000,
         client: AsyncAnthropic | None = None,
     ) -> None:
@@ -122,10 +125,19 @@ def from_api_message(response: BetaMessage) -> AssistantMessage:
         for block in content
         if block.type == "tool_use"
     )
+
+    usage = response.usage
     return AssistantMessage(
         text=text,
         tool_calls=tool_calls,
         stop=_stop_reason(response.stop_reason),
+        usage=Usage(
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cache_read_input_tokens=usage.cache_read_input_tokens or 0,
+            cache_creation_input_tokens=usage.cache_creation_input_tokens or 0,
+        ),
+        model=response.model,
         provider_content=content,
     )
 
