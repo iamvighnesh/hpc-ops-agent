@@ -27,6 +27,7 @@ type Scenario struct {
 	ClusterQueues []backend.ClusterQueue   `json:"clusterQueues"`
 	Workloads     []backend.Workload       `json:"workloads"`
 	Costs         []backend.CostAllocation `json:"costs"`
+	GPUUsage      []backend.GPUUsage       `json:"gpuUsage"`
 }
 
 // Backend serves the data of one scenario.
@@ -38,6 +39,7 @@ type Backend struct {
 	Queues    []backend.ClusterQueue
 	Jobs      []backend.Workload
 	Costs     []backend.CostAllocation
+	Usage     []backend.GPUUsage
 }
 
 // Parse builds a Backend from scenario YAML. Unknown fields are an error,
@@ -61,6 +63,7 @@ func Parse(data []byte) (*Backend, error) {
 		Queues:    s.ClusterQueues,
 		Jobs:      s.Workloads,
 		Costs:     s.Costs,
+		Usage:     s.GPUUsage,
 	}, nil
 }
 
@@ -118,7 +121,61 @@ func validate(s Scenario) error {
 	if err := validateQueues(s); err != nil {
 		return err
 	}
-	return validateCosts(s)
+
+	if err := validateCosts(s); err != nil {
+		return err
+	}
+	return validateUsage(s)
+}
+
+// validateUsage checks that GPU usage describes admitted workloads only,
+// with matching GPU counts, and never more GPUs in a pool than it allocates.
+func validateUsage(s Scenario) error {
+	type key struct{ namespace, name string }
+	admitted := make(map[key]int)
+	for _, w := range s.Workloads {
+		if w.Status == backend.WorkloadAdmitted {
+			admitted[key{w.Namespace, w.Name}] = w.GPUs
+		}
+	}
+	allocated := make(map[string]int, len(s.NodePools))
+	for _, p := range s.NodePools {
+		allocated[p.Name] = p.GPUAllocated
+	}
+
+	used := make(map[string]int)
+	seen := make(map[key]bool)
+	for i, u := range s.GPUUsage {
+		k := key{u.Namespace, u.Workload}
+		gpus, ok := admitted[k]
+		if !ok {
+			return fmt.Errorf("gpuUsage[%d]: %s/%s is not an admitted workload", i, u.Namespace, u.Workload)
+		}
+		if seen[k] {
+			return fmt.Errorf("gpuUsage[%d]: duplicate entry for %s/%s", i, u.Namespace, u.Workload)
+		}
+		seen[k] = true
+		if u.GPUs != gpus {
+			return fmt.Errorf("gpuUsage[%d]: gpus %d do not match workload's %d", i, u.GPUs, gpus)
+		}
+		if _, ok := allocated[u.Pool]; !ok {
+			return fmt.Errorf("gpuUsage[%d]: unknown pool %q", i, u.Pool)
+		}
+		if !validPercent(u.AvgUtilPercent) || !validPercent(u.AvgMemoryUsedPercent) {
+			return fmt.Errorf("gpuUsage[%d]: percentages must be between 0 and 100", i)
+		}
+		used[u.Pool] += u.GPUs
+	}
+	for pool, n := range used {
+		if n > allocated[pool] {
+			return fmt.Errorf("pool %q: gpuUsage covers %d gpus but only %d are allocated", pool, n, allocated[pool])
+		}
+	}
+	return nil
+}
+
+func validPercent(p float64) bool {
+	return p >= 0 && p <= 100
 }
 
 // validateCosts checks that each allocation is a whole UTC day no later
@@ -232,4 +289,9 @@ func (b *Backend) CostAllocations(_ context.Context, from, to time.Time) ([]back
 		}
 	}
 	return out, nil
+}
+
+// GPUUsage implements backend.Backend.
+func (b *Backend) GPUUsage(_ context.Context) ([]backend.GPUUsage, error) {
+	return b.Usage, nil
 }

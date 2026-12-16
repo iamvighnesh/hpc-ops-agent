@@ -48,6 +48,29 @@ cluster:
 costs:
 `
 
+// usageYAML is a valid scenario with one admitted 4-GPU workload in a pool
+// that allocates 4 GPUs, and an open gpuUsage list.
+const usageYAML = `name: x
+asOf: 2026-12-15T09:00:00Z
+cluster:
+  pools:
+  - name: gpu
+    nodeCount: 1
+    gpus: 8
+nodePools:
+- name: gpu
+  nodes: 1
+  readyNodes: 1
+  gpuCapacity: 8
+  gpuAllocated: 4
+clusterQueues:
+- name: q
+  gpuQuota: 8
+workloads:
+- {name: w, namespace: ns, clusterQueue: q, status: admitted, gpus: 4, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}
+gpuUsage:
+`
+
 func TestParse(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -122,6 +145,21 @@ func TestParse(t *testing.T) {
 				"- {date: 2026-12-14T00:00:00Z, namespace: a, gpuCost: 1}\n" +
 				"- {date: 2026-12-14T00:00:00Z, namespace: a, gpuCost: 2}\n",
 			wantErr: `duplicate entry for "a" on 2026-12-14`,
+		},
+		{
+			name:    "usage for unknown workload",
+			yaml:    usageYAML + "- {namespace: ns, workload: nope, pool: gpu, gpus: 4, avgUtilPercent: 50}\n",
+			wantErr: "ns/nope is not an admitted workload",
+		},
+		{
+			name:    "usage gpus mismatch",
+			yaml:    usageYAML + "- {namespace: ns, workload: w, pool: gpu, gpus: 2, avgUtilPercent: 50}\n",
+			wantErr: "gpus 2 do not match workload's 4",
+		},
+		{
+			name:    "percentage over 100",
+			yaml:    usageYAML + "- {namespace: ns, workload: w, pool: gpu, gpus: 4, avgUtilPercent: 120}\n",
+			wantErr: "between 0 and 100",
 		},
 	}
 	for _, tc := range tests {

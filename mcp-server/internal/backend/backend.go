@@ -52,6 +52,8 @@ type Backend interface {
 	Workloads(ctx context.Context) ([]Workload, error)
 	// CostAllocations returns daily allocations dated in [from, to).
 	CostAllocations(ctx context.Context, from, to time.Time) ([]CostAllocation, error)
+	// GPUUsage returns each workload's average GPU use over the last hour.
+	GPUUsage(ctx context.Context) ([]GPUUsage, error)
 }
 
 // SpotEviction records one spot node reclaimed by the cloud provider.
@@ -99,4 +101,19 @@ type CostAllocation struct {
 	RAMCost     float64   `json:"ramCost"`
 	StorageCost float64   `json:"storageCost"`
 	NetworkCost float64   `json:"networkCost"`
+}
+
+// GPUUsageWindow is the period GPUUsage averages over. Prometheus does the
+// averaging server-side, for example avg_over_time(...[1h]).
+const GPUUsageWindow = time.Hour
+
+// GPUUsage is one workload's average GPU use, from NVIDIA DCGM exporter
+// metrics in Prometheus: GPU utilisation and framebuffer memory used.
+type GPUUsage struct {
+	Namespace            string  `json:"namespace"`
+	Workload             string  `json:"workload"`
+	Pool                 string  `json:"pool"`
+	GPUs                 int     `json:"gpus"`
+	AvgUtilPercent       float64 `json:"avgUtilPercent"`
+	AvgMemoryUsedPercent float64 `json:"avgMemoryUsedPercent"`
 }
