@@ -69,15 +69,45 @@ const (
 	WorkloadAdmitted = "admitted"
 )
 
-// ClusterQueue is a Kueue ClusterQueue and its GPU quota.
+// Queueing strategies of a Kueue ClusterQueue.
+const (
+	// StrictFIFO admits workloads strictly in order: a head workload that
+	// does not fit blocks every workload behind it, even ones that would fit.
+	StrictFIFO = "StrictFIFO"
+	// BestEffortFIFO skips a workload that does not fit and tries the next.
+	BestEffortFIFO = "BestEffortFIFO"
+)
+
+// Within-queue preemption policies of a Kueue ClusterQueue.
+const (
+	// PreemptNever never evicts admitted workloads to admit a pending one.
+	PreemptNever = "Never"
+	// PreemptLowerPriority evicts lower-priority workloads in the same queue.
+	PreemptLowerPriority = "LowerPriority"
+	// PreemptLowerOrNewerEqualPriority also evicts newer workloads of equal priority.
+	PreemptLowerOrNewerEqualPriority = "LowerOrNewerEqualPriority"
+)
+
+// ClusterQueue is a Kueue ClusterQueue: its GPU quota and the policies that
+// decide which pending workload is admitted next.
 type ClusterQueue struct {
 	Name     string `json:"name"`
 	GPUQuota int    `json:"gpuQuota"`
+	// Cohort is empty when the queue belongs to no cohort, so it can
+	// neither borrow unused quota from other queues nor lend its own.
+	Cohort                string `json:"cohort,omitempty"`
+	QueueingStrategy      string `json:"queueingStrategy"`
+	WithinQueuePreemption string `json:"withinQueuePreemption"`
 }
 
 // Workload is one Kueue Workload: a job waiting for, or holding, quota.
 type Workload struct {
-	Name         string     `json:"name"`
+	// Name is the name of the job that owns the workload.
+	Name string `json:"name"`
+	// WorkloadName is the name of the Kueue Workload object itself, which
+	// kubectl commands on workloads need. Kueue derives it from the owner's
+	// kind and name plus a hash, for example job-rl-sweep-1-6c1f2.
+	WorkloadName string     `json:"workloadName"`
 	Namespace    string     `json:"namespace"`
 	LocalQueue   string     `json:"localQueue"`
 	ClusterQueue string     `json:"clusterQueue"`

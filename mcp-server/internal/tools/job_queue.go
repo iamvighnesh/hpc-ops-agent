@@ -13,8 +13,9 @@ import (
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 )
 
-// maxPendingListed caps the pending list per queue to keep responses small.
-const maxPendingListed = 10
+// maxListed caps the pending and admitted lists per queue to keep
+// responses small.
+const maxListed = 10
 
 // JobQueueInput optionally narrows the result to one ClusterQueue.
 type JobQueueInput struct {
@@ -23,24 +24,41 @@ type JobQueueInput struct {
 
 // PendingWorkload is one workload waiting for quota.
 type PendingWorkload struct {
-	Name        string `json:"name"`
-	Namespace   string `json:"namespace"`
-	LocalQueue  string `json:"localQueue"`
-	Priority    int    `json:"priority"`
-	GPUs        int    `json:"gpus"`
-	WaitMinutes int    `json:"waitMinutes"`
+	Name         string `json:"name"`
+	WorkloadName string `json:"workloadName"`
+	Namespace    string `json:"namespace"`
+	LocalQueue   string `json:"localQueue"`
+	Priority     int    `json:"priority"`
+	GPUs         int    `json:"gpus"`
+	WaitMinutes  int    `json:"waitMinutes"`
+}
+
+// AdmittedWorkload is one workload holding quota.
+type AdmittedWorkload struct {
+	Name            string `json:"name"`
+	WorkloadName    string `json:"workloadName"`
+	Namespace       string `json:"namespace"`
+	LocalQueue      string `json:"localQueue"`
+	Priority        int    `json:"priority"`
+	GPUs            int    `json:"gpus"`
+	AdmittedMinutes int    `json:"admittedMinutes"`
 }
 
 // ClusterQueueStatus summarises one ClusterQueue.
 type ClusterQueueStatus struct {
-	Name                 string            `json:"name"`
-	GPUQuota             int               `json:"gpuQuota"`
-	AdmittedWorkloads    int               `json:"admittedWorkloads"`
-	AdmittedGPUs         int               `json:"admittedGpus"`
-	PendingWorkloads     int               `json:"pendingWorkloads"`
-	PendingGPUs          int               `json:"pendingGpus"`
-	OldestPendingMinutes int               `json:"oldestPendingMinutes"`
-	Pending              []PendingWorkload `json:"pending"`
+	Name                  string             `json:"name"`
+	Cohort                string             `json:"cohort"`
+	QueueingStrategy      string             `json:"queueingStrategy"`
+	WithinQueuePreemption string             `json:"withinQueuePreemption"`
+	GPUQuota              int                `json:"gpuQuota"`
+	FreeGPUs              int                `json:"freeGpus"`
+	AdmittedWorkloads     int                `json:"admittedWorkloads"`
+	AdmittedGPUs          int                `json:"admittedGpus"`
+	PendingWorkloads      int                `json:"pendingWorkloads"`
+	PendingGPUs           int                `json:"pendingGpus"`
+	OldestPendingMinutes  int                `json:"oldestPendingMinutes"`
+	Pending               []PendingWorkload  `json:"pending"`
+	Admitted              []AdmittedWorkload `json:"admitted"`
 }
 
 // JobQueueOutput lists ClusterQueues in backend order.
@@ -52,8 +70,14 @@ type JobQueueOutput struct {
 func addJobQueue(s *mcp.Server, b backend.Backend) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_job_queue",
-		Description: "Return the Kueue job queue for each ClusterQueue: GPU quota, admitted and pending workloads and GPUs, " +
-			"the longest pending wait in minutes, and up to 10 pending workloads ordered by priority (highest first), then oldest first. " +
+		Description: "Return the Kueue job queue for each ClusterQueue: GPU quota, free GPUs, admitted and pending workloads and GPUs, " +
+			"and the longest pending wait in minutes. " +
+			"Also returns the admission policies: cohort (empty means the queue cannot borrow or lend quota), " +
+			"queueingStrategy (StrictFIFO: a head workload that does not fit blocks all behind it; BestEffortFIFO: smaller workloads behind it can still be admitted) " +
+			"and withinQueuePreemption (Never, LowerPriority or LowerOrNewerEqualPriority). " +
+			"Lists up to 10 pending workloads, highest priority first, then oldest first, " +
+			"and up to 10 admitted workloads, lowest priority first, then most recently admitted first. " +
+			"name is the owning job; workloadName is the Kueue Workload object for kubectl commands on workloads. " +
 			"Pass a ClusterQueue name to get one queue.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, jobQueueHandler(b))
@@ -97,22 +121,32 @@ func pickQueue(queues []backend.ClusterQueue, name string) ([]backend.ClusterQue
 }
 
 func summarizeQueue(q backend.ClusterQueue, workloads []backend.Workload, now time.Time) ClusterQueueStatus {
-	st := ClusterQueueStatus{Name: q.Name, GPUQuota: q.GPUQuota, Pending: []PendingWorkload{}}
-	var pending []backend.Workload
+	st := ClusterQueueStatus{
+		Name:                  q.Name,
+		Cohort:                q.Cohort,
+		QueueingStrategy:      q.QueueingStrategy,
+		WithinQueuePreemption: q.WithinQueuePreemption,
+		GPUQuota:              q.GPUQuota,
+		Pending:               []PendingWorkload{},
+		Admitted:              []AdmittedWorkload{},
+	}
+	var pending, admitted []backend.Workload
 	for _, w := range workloads {
 		if w.ClusterQueue != q.Name {
 			continue
 		}
 		switch w.Status {
 		case backend.WorkloadAdmitted:
-			st.AdmittedWorkloads++
+			admitted = append(admitted, w)
 			st.AdmittedGPUs += w.GPUs
 		case backend.WorkloadPending:
 			pending = append(pending, w)
 			st.PendingGPUs += w.GPUs
 		}
 	}
+	st.AdmittedWorkloads = len(admitted)
 	st.PendingWorkloads = len(pending)
+	st.FreeGPUs = max(q.GPUQuota-st.AdmittedGPUs, 0)
 
 	// Highest priority first, then oldest first: a simplified view of
 	// Kueue's StrictFIFO ordering.
@@ -122,20 +156,49 @@ func summarizeQueue(q backend.ClusterQueue, workloads []backend.Workload, now ti
 		}
 		return a.CreatedAt.Compare(b.CreatedAt)
 	})
-
 	for i, w := range pending {
 		wait := int(now.Sub(w.CreatedAt).Minutes())
 		st.OldestPendingMinutes = max(st.OldestPendingMinutes, wait)
-		if i < maxPendingListed {
+		if i < maxListed {
 			st.Pending = append(st.Pending, PendingWorkload{
-				Name:        w.Name,
-				Namespace:   w.Namespace,
-				LocalQueue:  w.LocalQueue,
-				Priority:    w.Priority,
-				GPUs:        w.GPUs,
-				WaitMinutes: wait,
+				Name:         w.Name,
+				WorkloadName: w.WorkloadName,
+				Namespace:    w.Namespace,
+				LocalQueue:   w.LocalQueue,
+				Priority:     w.Priority,
+				GPUs:         w.GPUs,
+				WaitMinutes:  wait,
 			})
 		}
 	}
+
+	// Lowest priority first, then most recently admitted first: roughly
+	// the order in which Kueue picks preemption candidates.
+	slices.SortStableFunc(admitted, func(a, b backend.Workload) int {
+		if c := cmp.Compare(a.Priority, b.Priority); c != 0 {
+			return c
+		}
+		return admittedAt(b).Compare(admittedAt(a))
+	})
+	for _, w := range admitted[:min(len(admitted), maxListed)] {
+		st.Admitted = append(st.Admitted, AdmittedWorkload{
+			Name:            w.Name,
+			WorkloadName:    w.WorkloadName,
+			Namespace:       w.Namespace,
+			LocalQueue:      w.LocalQueue,
+			Priority:        w.Priority,
+			GPUs:            w.GPUs,
+			AdmittedMinutes: int(now.Sub(admittedAt(w)).Minutes()),
+		})
+	}
 	return st
+}
+
+// admittedAt returns when w was admitted, or its creation time if the
+// backend did not report an admission time.
+func admittedAt(w backend.Workload) time.Time {
+	if w.AdmittedAt == nil {
+		return w.CreatedAt
+	}
+	return *w.AdmittedAt
 }
