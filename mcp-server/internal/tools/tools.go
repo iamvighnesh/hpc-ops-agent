@@ -14,4 +14,5 @@ func Register(s *mcp.Server, b backend.Backend) {
 	addNodePoolStatus(s, b)
 	addSpotEvictionRisk(s, b)
 	addJobQueue(s, b)
+	addCostSummary(s, b)
 }

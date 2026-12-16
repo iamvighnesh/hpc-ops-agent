@@ -40,6 +40,14 @@ clusterQueues:
 workloads:
 `
 
+// costYAML is a valid scenario with an open costs list.
+const costYAML = `name: x
+asOf: 2026-12-15T09:00:00Z
+cluster:
+  nodeCount: 1
+costs:
+`
+
 func TestParse(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -97,6 +105,23 @@ func TestParse(t *testing.T) {
 				"- {name: a, clusterQueue: q, status: admitted, gpus: 6, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}\n" +
 				"- {name: b, clusterQueue: q, status: admitted, gpus: 6, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}\n",
 			wantErr: "admitted gpus 12 exceed gpuQuota 8",
+		},
+		{
+			name:    "cost date not midnight",
+			yaml:    costYAML + "- {date: 2026-12-14T12:00:00Z, namespace: a, gpuCost: 1}\n",
+			wantErr: "date must be midnight UTC",
+		},
+		{
+			name:    "negative cost",
+			yaml:    costYAML + "- {date: 2026-12-14T00:00:00Z, namespace: a, cpuCost: -1}\n",
+			wantErr: "must not be negative",
+		},
+		{
+			name: "duplicate cost entry",
+			yaml: costYAML +
+				"- {date: 2026-12-14T00:00:00Z, namespace: a, gpuCost: 1}\n" +
+				"- {date: 2026-12-14T00:00:00Z, namespace: a, gpuCost: 2}\n",
+			wantErr: `duplicate entry for "a" on 2026-12-14`,
 		},
 	}
 	for _, tc := range tests {

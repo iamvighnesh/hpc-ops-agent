@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -30,7 +31,7 @@ type PendingWorkload struct {
 	WaitMinutes int    `json:"waitMinutes"`
 }
 
-// ClusterQueueStatus summarises one ClusterQueue
+// ClusterQueueStatus summarises one ClusterQueue.
 type ClusterQueueStatus struct {
 	Name                 string            `json:"name"`
 	GPUQuota             int               `json:"gpuQuota"`
@@ -42,7 +43,7 @@ type ClusterQueueStatus struct {
 	Pending              []PendingWorkload `json:"pending"`
 }
 
-// JobQueueOutput lists ClusterQueues in backend order
+// JobQueueOutput lists ClusterQueues in backend order.
 type JobQueueOutput struct {
 	AsOf   time.Time            `json:"asOf"`
 	Queues []ClusterQueueStatus `json:"queues"`

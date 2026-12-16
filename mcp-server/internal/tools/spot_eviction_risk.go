@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
@@ -87,7 +86,7 @@ func spotEvictionRiskHandler(b backend.Backend) mcp.ToolHandlerFor[SpotEvictionR
 				Pool:         p.Name,
 				Nodes:        p.Nodes,
 				Evictions:    counts[p.Name],
-				EvictionRate: math.Round(rate*100) / 100,
+				EvictionRate: round2(rate),
 				Risk:         riskBand(rate),
 			})
 		}

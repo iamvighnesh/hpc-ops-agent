@@ -144,3 +144,25 @@ workloads:
     status: admitted
     createdAt: 2026-12-14T08:00:00Z
     admittedAt: 2026-12-14T08:00:05Z
+costs:
+  - {date: 2026-12-08T00:00:00Z, namespace: team-research, gpuCost: 2304, cpuCost: 96, ramCost: 48, storageCost: 9, networkCost: 3}
+  - {date: 2026-12-08T00:00:00Z, namespace: team-ml, gpuCost: 2304, cpuCost: 120, ramCost: 60, storageCost: 14, networkCost: 4}
+  - {date: 2026-12-08T00:00:00Z, namespace: __idle__, gpuCost: 1152, cpuCost: 40, ramCost: 20, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-09T00:00:00Z, namespace: team-research, gpuCost: 2304, cpuCost: 96, ramCost: 48, storageCost: 9, networkCost: 3}
+  - {date: 2026-12-09T00:00:00Z, namespace: team-ml, gpuCost: 2304, cpuCost: 120, ramCost: 60, storageCost: 14, networkCost: 4}
+  - {date: 2026-12-09T00:00:00Z, namespace: __idle__, gpuCost: 1152, cpuCost: 40, ramCost: 20, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-10T00:00:00Z, namespace: team-research, gpuCost: 2304, cpuCost: 96, ramCost: 48, storageCost: 9, networkCost: 3}
+  - {date: 2026-12-10T00:00:00Z, namespace: team-ml, gpuCost: 2304, cpuCost: 120, ramCost: 60, storageCost: 14, networkCost: 4}
+  - {date: 2026-12-10T00:00:00Z, namespace: __idle__, gpuCost: 1152, cpuCost: 40, ramCost: 20, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-11T00:00:00Z, namespace: team-research, gpuCost: 2304, cpuCost: 96, ramCost: 48, storageCost: 9, networkCost: 3}
+  - {date: 2026-12-11T00:00:00Z, namespace: team-ml, gpuCost: 2304, cpuCost: 120, ramCost: 60, storageCost: 14, networkCost: 4}
+  - {date: 2026-12-11T00:00:00Z, namespace: __idle__, gpuCost: 1152, cpuCost: 40, ramCost: 20, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-12T00:00:00Z, namespace: team-research, gpuCost: 2304, cpuCost: 96, ramCost: 48, storageCost: 9, networkCost: 3}
+  - {date: 2026-12-12T00:00:00Z, namespace: team-ml, gpuCost: 2304, cpuCost: 120, ramCost: 60, storageCost: 14, networkCost: 4}
+  - {date: 2026-12-12T00:00:00Z, namespace: __idle__, gpuCost: 1152, cpuCost: 40, ramCost: 20, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-13T00:00:00Z, namespace: team-research, gpuCost: 2304, cpuCost: 96, ramCost: 48, storageCost: 9, networkCost: 3}
+  - {date: 2026-12-13T00:00:00Z, namespace: team-ml, gpuCost: 2304, cpuCost: 120, ramCost: 60, storageCost: 14, networkCost: 4}
+  - {date: 2026-12-13T00:00:00Z, namespace: __idle__, gpuCost: 1152, cpuCost: 40, ramCost: 20, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-14T00:00:00Z, namespace: team-research, gpuCost: 2304, cpuCost: 96, ramCost: 48, storageCost: 9, networkCost: 3}
+  - {date: 2026-12-14T00:00:00Z, namespace: team-ml, gpuCost: 2304, cpuCost: 120, ramCost: 60, storageCost: 14, networkCost: 4}
+  - {date: 2026-12-14T00:00:00Z, namespace: __idle__, gpuCost: 1152, cpuCost: 40, ramCost: 20, storageCost: 0, networkCost: 0}
