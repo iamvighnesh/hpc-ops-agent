@@ -37,7 +37,8 @@ type NodePoolStatus struct {
 
 // Backend is the read-only data source behind every tool.
 type Backend interface {
-	// Now is the backend's current time. Tools use it instead of time.Now, so fixed test data gives the same answer on every run.
+	// Now is the backend's current time. Tools use it instead of time.
+	// Now, so fixed test data gives the same answer on every run.
 	Now() time.Time
 	// ClusterSummary returns a point-in-time overview of the cluster.
 	ClusterSummary(ctx context.Context) (ClusterSummary, error)

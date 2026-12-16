@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // TestToolMetadata guards what the model reads: every tool needs a
@@ -43,6 +45,28 @@ func TestToolMetadata(t *testing.T) {
 				if p.Description == "" {
 					t.Errorf("parameter %q has no description", name)
 				}
+			}
+		})
+	}
+}
+
+// TestToolsCallableWithoutArguments checks that every parameter is optional.
+// A missing omitempty makes a parameter required, and the SDK then rejects
+// a call without it before the handler runs.
+func TestToolsCallableWithoutArguments(t *testing.T) {
+	session := connect(t, defaultBackend(t))
+	res, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	for _, tool := range res.Tools {
+		t.Run(tool.Name, func(t *testing.T) {
+			got, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool.Name})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			if got.IsError {
+				t.Error("IsError = true, want false; is a parameter missing omitempty?")
 			}
 		})
 	}

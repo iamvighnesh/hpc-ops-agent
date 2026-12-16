@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -50,7 +51,7 @@ func (c CostBreakdown) rounded() CostBreakdown {
 	}
 }
 
-// CostSummaryInput sets how many whole days to sum
+// CostSummaryInput sets how many whole days to sum.
 type CostSummaryInput struct {
 	WindowDays int `json:"windowDays,omitempty" jsonschema:"number of whole UTC days before today to sum, 1 to 30; omit for 7"`
 }
@@ -145,7 +146,8 @@ func costSummaryHandler(b backend.Backend) mcp.ToolHandlerFor[CostSummaryInput, 
 	}
 }
 
-// ratio returns the ratio of part to whole, rounded to two decimal places.
+// ratio returns part/whole rounded to two decimal places, or 0 when whole
+// is 0, because JSON cannot encode the NaN or Inf a division by zero gives.
 func ratio(part, whole float64) float64 {
 	if whole == 0 {
 		return 0

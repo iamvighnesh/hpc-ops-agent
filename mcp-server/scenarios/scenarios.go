@@ -18,12 +18,12 @@ var files embed.FS
 func Read(name string) ([]byte, error) {
 	data, err := files.ReadFile(name + ".yaml")
 	if err != nil {
-		return nil, fmt.Errorf("Scenario %q not found (available: %s)", name, strings.Join(Names(), ", "))
+		return nil, fmt.Errorf("scenario %q not found (available: %s)", name, strings.Join(Names(), ", "))
 	}
 	return data, nil
 }
 
-// Names lists every embedded scenario, sorted
+// Names lists every embedded scenario, sorted.
 func Names() []string {
 	matches, _ := fs.Glob(files, "*.yaml")
 	names := make([]string, 0, len(matches))
