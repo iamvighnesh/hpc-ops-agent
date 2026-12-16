@@ -49,6 +49,8 @@ type Backend interface {
 	ClusterQueues(ctx context.Context) ([]ClusterQueue, error)
 	// Workloads returns pending and admitted workloads; finished ones are left out.
 	Workloads(ctx context.Context) ([]Workload, error)
+	// CostAllocations returns daily allocations dated in [from, to).
+	CostAllocations(ctx context.Context, from, to time.Time) ([]CostAllocation, error)
 }
 
 // SpotEviction records one spot node reclaimed by the cloud provider.
@@ -81,4 +83,19 @@ type Workload struct {
 	Status       string     `json:"status"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	AdmittedAt   *time.Time `json:"admittedAt,omitempty"`
+}
+
+// IdleNamespace is the OpenCost name for capacity no workload requested.
+const IdleNamespace = "__idle__"
+
+// CostAllocation is one namespace's cost for one UTC day, split the way
+// OpenCost reports it. Amounts are in USD.
+type CostAllocation struct {
+	Date        time.Time `json:"date"`
+	Namespace   string    `json:"namespace"`
+	GPUCost     float64   `json:"gpuCost"`
+	CPUCost     float64   `json:"cpuCost"`
+	RAMCost     float64   `json:"ramCost"`
+	StorageCost float64   `json:"storageCost"`
+	NetworkCost float64   `json:"networkCost"`
 }

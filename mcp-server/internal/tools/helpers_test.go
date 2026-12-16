@@ -41,6 +41,10 @@ func (failingBackend) Workloads(context.Context) ([]backend.Workload, error) {
 	return nil, errUnavailable
 }
 
+func (failingBackend) CostAllocations(context.Context, time.Time, time.Time) ([]backend.CostAllocation, error) {
+	return nil, errUnavailable
+}
+
 // connect starts a server with b and returns a client session talking to it in memory.
 func connect(t *testing.T, b backend.Backend) *mcp.ClientSession {
 	t.Helper()

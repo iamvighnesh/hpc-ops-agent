@@ -26,6 +26,7 @@ type Scenario struct {
 	SpotEvictions []backend.SpotEviction   `json:"spotEvictions"`
 	ClusterQueues []backend.ClusterQueue   `json:"clusterQueues"`
 	Workloads     []backend.Workload       `json:"workloads"`
+	Costs         []backend.CostAllocation `json:"costs"`
 }
 
 // Backend serves the data of one scenario.
@@ -36,6 +37,7 @@ type Backend struct {
 	Evictions []backend.SpotEviction
 	Queues    []backend.ClusterQueue
 	Jobs      []backend.Workload
+	Costs     []backend.CostAllocation
 }
 
 // Parse builds a Backend from scenario YAML. Unknown fields are an error,
@@ -58,6 +60,7 @@ func Parse(data []byte) (*Backend, error) {
 		Evictions: s.SpotEvictions,
 		Queues:    s.ClusterQueues,
 		Jobs:      s.Workloads,
+		Costs:     s.Costs,
 	}, nil
 }
 
@@ -112,7 +115,38 @@ func validate(s Scenario) error {
 		}
 	}
 
-	return validateQueues(s)
+	if err := validateQueues(s); err != nil {
+		return err
+	}
+	return validateCosts(s)
+}
+
+// validateCosts checks that each allocation is a whole UTC day no later
+// than asOf, has no negative amounts, and appears once per namespace.
+func validateCosts(s Scenario) error {
+	type key struct {
+		namespace string
+		date      time.Time
+	}
+
+	seen := make(map[key]bool, len(s.Costs))
+	for i, c := range s.Costs {
+		if c.Namespace == "" {
+			return fmt.Errorf("costs[%d]: namespace is required", i)
+		}
+		if c.Date.IsZero() || !c.Date.Equal(c.Date.UTC().Truncate(24*time.Hour)) || c.Date.After(s.AsOf) {
+			return fmt.Errorf("costs[%d]: date must be midnight UTC and not after asOf", i)
+		}
+		if c.GPUCost < 0 || c.CPUCost < 0 || c.RAMCost < 0 || c.StorageCost < 0 || c.NetworkCost < 0 {
+			return fmt.Errorf("costs[%d]: costs must not be negative", i)
+		}
+		k := key{c.Namespace, c.Date.UTC()}
+		if seen[k] {
+			return fmt.Errorf("costs[%d]: duplicate entry for %q on %s", i, c.Namespace, c.Date.Format(time.DateOnly))
+		}
+		seen[k] = true
+	}
+	return nil
 }
 
 // validateQueues checks that every workload points at a known ClusterQueue,
@@ -187,4 +221,15 @@ func (b *Backend) ClusterQueues(_ context.Context) ([]backend.ClusterQueue, erro
 // Workloads implements backend.Backend.
 func (b *Backend) Workloads(_ context.Context) ([]backend.Workload, error) {
 	return b.Jobs, nil
+}
+
+// CostAllocations implements backend.Backend.
+func (b *Backend) CostAllocations(_ context.Context, from, to time.Time) ([]backend.CostAllocation, error) {
+	var out []backend.CostAllocation
+	for _, c := range b.Costs {
+		if !c.Date.Before(from) && c.Date.Before(to) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
