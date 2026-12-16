@@ -2,6 +2,7 @@ package tools_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -43,6 +44,32 @@ func TestGetNodePoolStatus(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestGetNodePoolStatusNotReady checks that gpu-spot's 8 free GPUs, all on
+// NotReady gpu-spot-6, do not count as usable.
+func TestGetNodePoolStatusNotReady(t *testing.T) {
+	session := connect(t, defaultBackend(t))
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_nodepool_status"})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	got := decode[tools.NodePoolStatusOutput](t, res)
+	free := map[string]int{}
+	for _, p := range got.Pools {
+		free[p.Name] = p.GPUFreeOnReadyNodes
+	}
+	if want := map[string]int{"system": 0, "gpu-ondemand": 8, "gpu-spot": 0}; !reflect.DeepEqual(free, want) {
+		t.Errorf("gpuFreeOnReadyNodes = %v, want %v", free, want)
+	}
+
+	spot := got.Pools[2]
+	if len(spot.NotReadyNodes) != 1 || spot.NotReadyNodes[0].Name != "gpu-spot-6" {
+		t.Fatalf("gpu-spot notReadyNodes = %+v, want only gpu-spot-6", spot.NotReadyNodes)
+	}
+	if ondemand := got.Pools[1]; ondemand.NotReadyNodes == nil {
+		t.Error("gpu-ondemand notReadyNodes is nil, want an empty list")
 	}
 }
 

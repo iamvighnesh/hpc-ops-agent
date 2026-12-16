@@ -33,6 +33,19 @@ type NodePoolStatus struct {
 	ReadyNodes   int    `json:"readyNodes"`
 	GPUCapacity  int    `json:"gpuCapacity"`
 	GPUAllocated int    `json:"gpuAllocated"`
+	// NotReadyNodes lists every node in the pool that is not Ready, so
+	// tools can tell how much free capacity the scheduler can actually use.
+	NotReadyNodes []NotReadyNode `json:"notReadyNodes"`
+}
+
+// NotReadyNode is one node whose Ready condition is not True. The
+// scheduler places no new pods on it, so its free GPUs are not usable.
+type NotReadyNode struct {
+	Name         string    `json:"name"`
+	Reason       string    `json:"reason"`
+	Since        time.Time `json:"since"`
+	GPUCapacity  int       `json:"gpuCapacity"`
+	GPUAllocated int       `json:"gpuAllocated"`
 }
 
 // Backend is the read-only data source behind every tool.

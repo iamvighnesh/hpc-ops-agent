@@ -25,6 +25,14 @@ nodePools:
     readyNodes: 5
     gpuCapacity: 48
     gpuAllocated: 40
+    # The pool's 8 free GPUs all sit on this node, so the scheduler
+    # cannot use them: ready spot nodes have no free GPUs.
+    notReadyNodes:
+      - name: gpu-spot-6
+        reason: NodeStatusUnknown
+        since: 2026-12-15T08:20:00Z
+        gpuCapacity: 8
+        gpuAllocated: 0
 cluster:
   name: kind-hpc-ops
   kubernetesVersion: v1.33.1
