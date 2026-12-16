@@ -2,7 +2,7 @@
 
 An AI agent that answers operations questions about Kubernetes-based HPC and GPU clusters: node pool health, spot eviction risk, job queues and cost.
 
-> **Status:** early development. Milestone 1, a read-only agent running on a local cluster, targets February 2027. Nothing below works yet.
+> **Status:** early development. Milestone 1, a read-only agent running on a local cluster, targets February 2027. The MCP server and its six read-only tools run against a simulated scenario. The agent service is being built.
 
 ## Planned architecture
 
@@ -12,6 +12,21 @@ An AI agent that answers operations questions about Kubernetes-based HPC and GPU
 | `agent` | Python | Orchestrator with two sub-agents and a provider-agnostic model interface |
 | `web` | TypeScript | Chat UI with Entra ID sign-in |
 | `deploy` | Helm | Local kind cluster with simulated GPU and spot nodes (KWOK), Kueue and OpenCost |
+
+## Development
+
+Prerequisites: Go (version in `mcp-server/go.mod`) and [uv](https://docs.astral.sh/uv/).
+
+```bash
+cd mcp-server
+go test -race ./...
+```
+
+```bash
+cd agent
+uv sync
+uv run pytest
+```
 
 ## Design principles
 
