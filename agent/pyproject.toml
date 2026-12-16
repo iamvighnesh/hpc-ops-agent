@@ -6,6 +6,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"
 dependencies = [
+    "anthropic>=2.21,<3",
     "mcp>=2.3,<3",
 ]
 
@@ -14,6 +15,7 @@ hpc-ops = "hpc_ops.cli:main"
 
 [dependency-groups]
 dev = [
+    "mypy>=2.4",
     "pytest>=9.2",
     "ruff>=0.17",
 ]
@@ -35,3 +37,7 @@ known-first-party = ["hpc_ops"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
