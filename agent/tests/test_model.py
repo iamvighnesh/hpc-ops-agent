@@ -5,11 +5,6 @@ from hpc_ops.messages import AssistantMessage, UserMessage
 from hpc_ops.model import FakeModel, ModelClient
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 @pytest.mark.anyio
 async def test_fake_model_returns_replies_in_order_and_records_requests() -> None:
     fake = FakeModel([AssistantMessage("first"), AssistantMessage("second")])

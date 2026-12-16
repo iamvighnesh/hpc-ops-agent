@@ -1,14 +1,9 @@
 import json
-import os
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from hpc_ops.mcp_tools import McpTools
-
-MCP_SERVER_DIR = Path(__file__).resolve().parents[2] / "mcp-server"
 
 EXPECTED_TOOLS = {
     "get_cluster_summary",
@@ -18,27 +13,6 @@ EXPECTED_TOOLS = {
     "get_nodepool_status",
     "get_spot_eviction_risk",
 }
-
-
-@pytest.fixture(scope="session")
-def anyio_backend() -> str:
-    return "asyncio"
-
-
-@pytest.fixture(scope="session")
-def server_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    go = shutil.which("go")
-    if go is None:
-        if os.environ.get("CI"):
-            pytest.fail("Go must be installed in CI to build the MCP server")
-        pytest.skip("Go is not installed; cannot build the MCP server")
-    binary = tmp_path_factory.mktemp("bin") / "hpc-ops-mcp"
-    subprocess.run(
-        [go, "build", "-o", str(binary), "./cmd/server"],
-        cwd=MCP_SERVER_DIR,
-        check=True,
-    )
-    return binary
 
 
 @pytest.mark.anyio
