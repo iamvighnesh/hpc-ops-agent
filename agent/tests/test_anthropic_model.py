@@ -21,11 +21,6 @@ TOOL = ToolSpec(
 )
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 def sse(*events: dict[str, Any]) -> bytes:
     """Encode events the way the Messages streaming API sends them."""
     return "".join(
