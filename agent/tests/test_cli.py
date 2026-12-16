@@ -66,5 +66,5 @@ def test_ask_prints_the_answer_and_records_the_run(
     assert record["outcome"] == "answered"
     assert record["usage"]["inputTokens"] == 300
     assert record["settings"]["effort"] == "high"
-    assert record["agentVersion"] == "0.2.0"
+    assert record["agentVersion"] == "0.3.0"
     assert len(record["promptSha256"]) == 64
