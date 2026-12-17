@@ -28,6 +28,8 @@ uv sync
 uv run pytest
 ```
 
+The MCP server reads a simulated scenario by default. With `-backend kube` it reads node pools from the cluster in the current kubeconfig context instead: nodes are grouped by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), and GPUs are the `nvidia.com/gpu` resource. Kueue, cost, GPU utilisation and spot eviction data are not read from a cluster yet, so those tools return an error in kube mode.
+
 ## Design principles
 
 - Read-only by default; any write action requires explicit human approval.
