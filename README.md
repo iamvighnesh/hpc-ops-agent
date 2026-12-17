@@ -11,7 +11,7 @@ An AI agent that answers operations questions about Kubernetes-based HPC and GPU
 | `mcp-server` | Go | MCP server exposing read-only cluster tools, with a live Kubernetes backend and a deterministic fake backend |
 | `agent` | Python | Orchestrator with two sub-agents and a provider-agnostic model interface |
 | `web` | TypeScript | Chat UI with Entra ID sign-in |
-| `deploy` | Helm | Local kind cluster with simulated GPU and spot nodes (KWOK), Kueue and OpenCost |
+| `deploy` | YAML, shell | Local kind cluster with simulated GPU and spot nodes (KWOK) and Kueue; OpenCost later |
 
 ## Development
 
@@ -29,6 +29,18 @@ uv run pytest
 ```
 
 The MCP server reads a simulated scenario by default. With `-backend kube` it reads the cluster in the current kubeconfig context instead: nodes are grouped into pools by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), GPUs are the `nvidia.com/gpu` resource, and the job queue comes from Kueue's `v1beta2` ClusterQueues, LocalQueues and Workloads. Cost, GPU utilisation and spot eviction data are not read from a cluster yet, so those tools return an error in kube mode.
+
+### Local cluster
+
+`make up` creates a kind cluster named `hpc-ops` that mirrors the default scenario: two real system nodes, ten simulated GPU nodes (KWOK) in the `gpu-ondemand` and `gpu-spot` pools with `gpu-spot-6` never Ready, Kueue with the `gpu-training` and `gpu-inference` ClusterQueues, and Jobs that Kueue admits or leaves pending as in the scenario. No GPUs are needed: KWOK marks pods on its nodes Running without starting containers. Prerequisites: Docker, [kind](https://kind.sigs.k8s.io/) and kubectl.
+
+```bash
+make up    # create the cluster and wait for the admitted jobs to run
+make e2e   # run the kube backend tests against it
+make down  # delete the cluster
+```
+
+Timestamps and Workload name hashes come from the live cluster, so they differ from the scenario's. The agent CLI does not pass `-backend kube` to the server yet.
 
 ## Design principles
 

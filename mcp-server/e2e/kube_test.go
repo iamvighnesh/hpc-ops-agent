@@ -1,0 +1,135 @@
+//go:build e2e
+
+// Package e2e runs the kube backend and the MCP tools against the local
+// cluster that `make up` creates. Run it with `make e2e`; plain `go test`
+// skips it, because the build tag leaves the file out.
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/kube"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
+)
+
+// newBackend reads the cluster in the current kubeconfig context, which
+// `make up` sets to kind-hpc-ops.
+func newBackend(t *testing.T) *kube.Backend {
+	t.Helper()
+	b, err := kube.NewFromKubeconfig("", kube.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestNodePoolsMatchTheDefaultScenario(t *testing.T) {
+	pools, err := newBackend(t).NodePools(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]backend.NodePoolStatus{}
+	for _, p := range pools {
+		byName[p.Name] = p
+	}
+
+	want := map[string]struct {
+		nodes, ready, capacity, allocated int
+		spot                              bool
+	}{
+		"system":       {nodes: 2, ready: 2},
+		"gpu-ondemand": {nodes: 4, ready: 4, capacity: 32, allocated: 24},
+		"gpu-spot":     {nodes: 6, ready: 5, capacity: 48, allocated: 40, spot: true},
+	}
+	for name, w := range want {
+		p, ok := byName[name]
+		if !ok {
+			t.Errorf("pool %s missing; got %v", name, pools)
+			continue
+		}
+		if p.Nodes != w.nodes || p.ReadyNodes != w.ready || p.GPUCapacity != w.capacity ||
+			p.GPUAllocated != w.allocated || p.Spot != w.spot {
+			t.Errorf("pool %s = %+v, want %+v", name, p, w)
+		}
+	}
+	if spot := byName["gpu-spot"]; len(spot.NotReadyNodes) != 1 || spot.NotReadyNodes[0].Name != "gpu-spot-6" {
+		t.Errorf("gpu-spot NotReadyNodes = %+v, want gpu-spot-6 only", spot.NotReadyNodes)
+	}
+}
+
+// jobQueue calls get_job_queue through an in-memory MCP session, the same
+// path the agent uses over stdio.
+func jobQueue(t *testing.T, b backend.Backend) tools.JobQueueOutput {
+	t.Helper()
+	ctx := context.Background()
+	server := mcp.NewServer(&mcp.Implementation{Name: "e2e", Version: "e2e"}, nil)
+	tools.Register(server, b)
+	serverT, clientT := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(ctx, serverT, nil); err != nil {
+		t.Fatal(err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "e2e-client", Version: "e2e"}, nil)
+	session, err := client.Connect(ctx, clientT, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_job_queue", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("get_job_queue returned a tool error: %+v", res.Content)
+	}
+	data, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out tools.JobQueueOutput
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestJobQueueMatchesTheDefaultScenario(t *testing.T) {
+	out := jobQueue(t, newBackend(t))
+	byName := map[string]tools.ClusterQueueStatus{}
+	for _, q := range out.Queues {
+		byName[q.Name] = q
+	}
+
+	training := byName["gpu-training"]
+	if training.GPUQuota != 64 || training.AdmittedGPUs != 56 || training.FreeGPUs != 8 ||
+		training.QueueingStrategy != backend.StrictFIFO || training.Cohort != "" {
+		t.Errorf("gpu-training = %+v", training)
+	}
+	var pending []string
+	for _, w := range training.Pending {
+		pending = append(pending, w.Name)
+	}
+	wantPending := []string{"rl-sweep-1", "finetune-f", "eval-g", "notebook-h"}
+	if len(pending) != len(wantPending) {
+		t.Fatalf("gpu-training pending = %v, want %v", pending, wantPending)
+	}
+	for i := range wantPending {
+		if pending[i] != wantPending[i] {
+			t.Errorf("gpu-training pending = %v, want %v", pending, wantPending)
+			break
+		}
+	}
+	if head := training.Pending[0]; head.GPUs != 16 || head.FitsInFreeGPUs || head.Priority != 100 {
+		t.Errorf("rl-sweep-1 = %+v, want 16 GPUs, priority 100, not fitting", head)
+	}
+
+	inference := byName["gpu-inference"]
+	if inference.GPUQuota != 16 || inference.AdmittedGPUs != 8 || inference.PendingWorkloads != 0 {
+		t.Errorf("gpu-inference = %+v", inference)
+	}
+}
