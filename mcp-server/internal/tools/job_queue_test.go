@@ -49,6 +49,14 @@ func TestGetJobQueue(t *testing.T) {
 			t.Errorf("pending[%d] = %q, want %q", i, training.Pending[i].Name, name)
 		}
 	}
+	// Each workload is compared alone with the 8 free GPUs: finetune-f,
+	// eval-g and notebook-h each fit, but together they need 13.
+	wantFits := []bool{false, true, true, true}
+	for i, want := range wantFits {
+		if got := training.Pending[i].FitsInFreeGPUs; got != want {
+			t.Errorf("pending[%d] %s fitsInFreeGpus = %v, want %v", i, training.Pending[i].Name, got, want)
+		}
+	}
 	if got := training.Pending[0].WorkloadName; got != "job-rl-sweep-1-6c1f2" {
 		t.Errorf("pending[0].workloadName = %q, want job-rl-sweep-1-6c1f2", got)
 	}

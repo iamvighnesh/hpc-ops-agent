@@ -22,15 +22,18 @@ type JobQueueInput struct {
 	ClusterQueue string `json:"clusterQueue,omitempty" jsonschema:"name of one Kueue ClusterQueue; omit to return all queues"`
 }
 
-// PendingWorkload is one workload waiting for quota.
+// PendingWorkload is one workload waiting for quota. FitsInFreeGPUs
+// compares this workload alone with the queue's free GPUs; it says
+// nothing about whether several pending workloads fit together.
 type PendingWorkload struct {
-	Name         string `json:"name"`
-	WorkloadName string `json:"workloadName"`
-	Namespace    string `json:"namespace"`
-	LocalQueue   string `json:"localQueue"`
-	Priority     int    `json:"priority"`
-	GPUs         int    `json:"gpus"`
-	WaitMinutes  int    `json:"waitMinutes"`
+	Name           string `json:"name"`
+	WorkloadName   string `json:"workloadName"`
+	Namespace      string `json:"namespace"`
+	LocalQueue     string `json:"localQueue"`
+	Priority       int    `json:"priority"`
+	GPUs           int    `json:"gpus"`
+	FitsInFreeGPUs bool   `json:"fitsInFreeGpus"`
+	WaitMinutes    int    `json:"waitMinutes"`
 }
 
 // AdmittedWorkload is one workload holding quota.
@@ -75,8 +78,10 @@ func addJobQueue(s *mcp.Server, b backend.Backend) {
 			"Also returns the admission policies: cohort (empty means the queue cannot borrow or lend quota), " +
 			"queueingStrategy (StrictFIFO: a head workload that does not fit blocks all behind it; BestEffortFIFO: smaller workloads behind it can still be admitted) " +
 			"and withinQueuePreemption (Never, LowerPriority or LowerOrNewerEqualPriority). " +
-			"Lists up to 10 pending workloads, highest priority first, then oldest first, " +
-			"and up to 10 admitted workloads, lowest priority first, then most recently admitted first. " +
+			"Lists up to 10 pending workloads, highest priority first, then oldest first. " +
+			"fitsInFreeGpus on a pending workload compares that workload alone with freeGpus; " +
+			"several pending workloads fit together only if the sum of their gpus is at most freeGpus. " +
+			"Also lists up to 10 admitted workloads, lowest priority first, then most recently admitted first. " +
 			"name is the owning job; workloadName is the Kueue Workload object for kubectl commands on workloads. " +
 			"Pass a ClusterQueue name to get one queue.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
@@ -161,13 +166,14 @@ func summarizeQueue(q backend.ClusterQueue, workloads []backend.Workload, now ti
 		st.OldestPendingMinutes = max(st.OldestPendingMinutes, wait)
 		if i < maxListed {
 			st.Pending = append(st.Pending, PendingWorkload{
-				Name:         w.Name,
-				WorkloadName: w.WorkloadName,
-				Namespace:    w.Namespace,
-				LocalQueue:   w.LocalQueue,
-				Priority:     w.Priority,
-				GPUs:         w.GPUs,
-				WaitMinutes:  wait,
+				Name:           w.Name,
+				WorkloadName:   w.WorkloadName,
+				Namespace:      w.Namespace,
+				LocalQueue:     w.LocalQueue,
+				Priority:       w.Priority,
+				GPUs:           w.GPUs,
+				FitsInFreeGPUs: w.GPUs <= st.FreeGPUs,
+				WaitMinutes:    wait,
 			})
 		}
 	}
