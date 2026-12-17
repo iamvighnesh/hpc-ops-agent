@@ -1,0 +1,133 @@
+# Kueue objects mirroring the default scenario: two ResourceFlavors, the
+# gpu-training and gpu-inference ClusterQueues, their LocalQueues and the
+# priority classes of the jobs.
+#
+# Flavor quotas are chosen so Kueue's admissions match the scenario: on
+# gpu-training, ondemand fills first (24 GPUs) and spot takes the rest of
+# the admitted 56, leaving 8 free spot GPUs. gpu-inference puts serve-llm on
+# spot. Neither queue is in a cohort.
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: ondemand
+spec:
+  nodeLabels:
+    karpenter.sh/capacity-type: on-demand
+  tolerations:
+    - key: kwok.x-k8s.io/node
+      operator: Equal
+      value: fake
+      effect: NoSchedule
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: spot
+spec:
+  nodeLabels:
+    karpenter.sh/capacity-type: spot
+  tolerations:
+    - key: kwok.x-k8s.io/node
+      operator: Equal
+      value: fake
+      effect: NoSchedule
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: gpu-training
+spec:
+  namespaceSelector: {}
+  queueingStrategy: StrictFIFO
+  preemption:
+    withinClusterQueue: Never
+  resourceGroups:
+    - coveredResources: [nvidia.com/gpu]
+      flavors:
+        - name: ondemand
+          resources:
+            - name: nvidia.com/gpu
+              nominalQuota: 24
+        - name: spot
+          resources:
+            - name: nvidia.com/gpu
+              nominalQuota: 40
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: gpu-inference
+spec:
+  namespaceSelector: {}
+  queueingStrategy: BestEffortFIFO
+  preemption:
+    withinClusterQueue: Never
+  resourceGroups:
+    - coveredResources: [nvidia.com/gpu]
+      flavors:
+        - name: spot
+          resources:
+            - name: nvidia.com/gpu
+              nominalQuota: 8
+        - name: ondemand
+          resources:
+            - name: nvidia.com/gpu
+              nominalQuota: 8
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-research
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-ml
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  namespace: team-research
+  name: research
+spec:
+  clusterQueue: gpu-training
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  namespace: team-ml
+  name: ml
+spec:
+  clusterQueue: gpu-training
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  namespace: team-ml
+  name: inference
+spec:
+  clusterQueue: gpu-inference
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: WorkloadPriorityClass
+metadata:
+  name: serving
+value: 200
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: WorkloadPriorityClass
+metadata:
+  name: research
+value: 100
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: WorkloadPriorityClass
+metadata:
+  name: standard
+value: 50
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: WorkloadPriorityClass
+metadata:
+  name: low
+value: 10

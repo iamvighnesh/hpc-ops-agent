@@ -1,0 +1,14 @@
+# Local cluster for hpc-ops-agent: two real nodes for the system pool.
+# GPU nodes are simulated by KWOK (see cluster/nodes.yaml), so no GPUs are needed.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: hpc-ops
+nodes:
+  - role: control-plane
+    labels:
+      karpenter.sh/nodepool: system
+      node.kubernetes.io/instance-type: kind
+  - role: worker
+    labels:
+      karpenter.sh/nodepool: system
+      node.kubernetes.io/instance-type: kind

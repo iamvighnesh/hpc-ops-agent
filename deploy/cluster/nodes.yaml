@@ -1,0 +1,260 @@
+# Simulated GPU nodes, managed by KWOK: no kubelet runs on them, and pods
+# placed on them are marked Running without starting containers.
+# Pools mirror the default scenario in mcp-server/scenarios/default.yaml.
+# gpu-spot-6 has no kwok.x-k8s.io/node annotation, so KWOK does not manage
+# it: it never reports Ready, like a spot node that has stopped responding.
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-ondemand-1
+  annotations:
+    kwok.x-k8s.io/node: fake
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-ondemand
+    karpenter.sh/capacity-type: on-demand
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-ondemand-2
+  annotations:
+    kwok.x-k8s.io/node: fake
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-ondemand
+    karpenter.sh/capacity-type: on-demand
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-ondemand-3
+  annotations:
+    kwok.x-k8s.io/node: fake
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-ondemand
+    karpenter.sh/capacity-type: on-demand
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-ondemand-4
+  annotations:
+    kwok.x-k8s.io/node: fake
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-ondemand
+    karpenter.sh/capacity-type: on-demand
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-spot-1
+  annotations:
+    kwok.x-k8s.io/node: fake
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-spot
+    karpenter.sh/capacity-type: spot
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-spot-2
+  annotations:
+    kwok.x-k8s.io/node: fake
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-spot
+    karpenter.sh/capacity-type: spot
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-spot-3
+  annotations:
+    kwok.x-k8s.io/node: fake
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-spot
+    karpenter.sh/capacity-type: spot
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-spot-4
+  annotations:
+    kwok.x-k8s.io/node: fake
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-spot
+    karpenter.sh/capacity-type: spot
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-spot-5
+  annotations:
+    kwok.x-k8s.io/node: fake
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-spot
+    karpenter.sh/capacity-type: spot
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-spot-6
+  annotations:
+    node.alpha.kubernetes.io/ttl: "0"
+  labels:
+    type: kwok
+    karpenter.sh/nodepool: gpu-spot
+    karpenter.sh/capacity-type: spot
+    node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
+spec:
+  taints:
+    - key: kwok.x-k8s.io/node
+      value: fake
+      effect: NoSchedule
+    # The node lifecycle controller adds this taint to a node that never
+    # reports, but only after a grace period. Setting it up front keeps the
+    # scheduler from placing a pod here in that window, where KWOK would
+    # never make it Ready.
+    - key: node.kubernetes.io/unreachable
+      effect: NoSchedule
+status:
+  allocatable: &resources
+    cpu: "96"
+    memory: 1900Gi
+    pods: "110"
+    nvidia.com/gpu: "8"
+  capacity: *resources
