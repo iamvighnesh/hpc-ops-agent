@@ -3,9 +3,11 @@ from typing import Any
 
 import httpx2
 import pytest
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, OpenTelemetryOptions
+from opentelemetry import trace
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from hpc_ops.anthropic_model import AnthropicModel
+from hpc_ops.anthropic_model import OPEN_TELEMETRY, AnthropicModel
 from hpc_ops.mcp_tools import ToolOutput, ToolSpec
 from hpc_ops.messages import (
     AssistantMessage,
@@ -89,10 +91,11 @@ class FakeApi:
             content=self.bodies.pop(0),
         )
 
-    def model(self) -> AnthropicModel:
+    def model(self, open_telemetry: OpenTelemetryOptions | None = None) -> AnthropicModel:
         client = AsyncAnthropic(
             api_key="test-key",
             http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(self.handle)),
+            open_telemetry=open_telemetry,
         )
         return AnthropicModel(client=client)
 
@@ -203,3 +206,33 @@ async def test_rejects_assistant_message_from_another_provider() -> None:
             messages=[UserMessage("q"), AssistantMessage(text="from elsewhere")],
             tools=[],
         )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("option", "sends_traceparent"),
+    [(OPEN_TELEMETRY, False), (None, True)],
+    ids=["our option", "sdk default"],
+)
+async def test_sdk_span_is_kept_but_trace_context_is_not_sent(
+    option: OpenTelemetryOptions | None, sends_traceparent: bool, spans: InMemorySpanExporter
+) -> None:
+    api = FakeApi(stream_body([{"type": "text", "text": "x"}], "end_turn"))
+
+    with trace.get_tracer("test").start_as_current_span("chat"):
+        await api.model(option).complete(system="s", messages=[UserMessage("q")], tools=[])
+
+    assert ("traceparent" in api.headers[0]) is sends_traceparent
+    sdk_spans = [s for s in spans.get_finished_spans() if s.name != "chat"]
+    assert len(sdk_spans) == 1
+
+
+def test_default_client_uses_the_open_telemetry_option(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE", "content")
+
+    resolved = AnthropicModel()._client.open_telemetry
+
+    assert resolved["propagation"] is False
+    assert resolved["traces"]["enabled"] is True
+    assert resolved["traces"]["content_mode"] == "metadata_only"
