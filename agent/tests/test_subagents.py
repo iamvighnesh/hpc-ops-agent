@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from hpc_ops.agent import SYSTEM_PROMPT, TIME_WINDOW_RULES
+from hpc_ops.agent import PLACEMENT_RULES, SYSTEM_PROMPT, TIME_WINDOW_RULES
 from hpc_ops.mcp_tools import ToolOutput, ToolSpec
 from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
 from hpc_ops.model import FakeModel
@@ -161,3 +161,9 @@ def test_prompts_that_see_cost_and_utilisation_carry_the_time_window_rules() -> 
     assert TIME_WINDOW_RULES in ORCHESTRATOR_PROMPT
     assert TIME_WINDOW_RULES in WORKLOAD_AND_COST.system
     assert "(since)" in CLUSTER_HEALTH.system
+
+
+def test_prompts_that_discuss_pending_workloads_carry_the_placement_rules() -> None:
+    assert PLACEMENT_RULES in SYSTEM_PROMPT
+    assert PLACEMENT_RULES in ORCHESTRATOR_PROMPT
+    assert PLACEMENT_RULES in WORKLOAD_AND_COST.system

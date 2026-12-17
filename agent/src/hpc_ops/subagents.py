@@ -17,6 +17,7 @@ from typing import Any
 
 from hpc_ops.agent import (
     DEFAULT_MAX_TURNS,
+    PLACEMENT_RULES,
     TIME_WINDOW_RULES,
     AgentResult,
     Tools,
@@ -64,6 +65,8 @@ each workload alone. Name the workloads that fit together and give the sum.
 
 """
     + TIME_WINDOW_RULES
+    + "\n\n"
+    + PLACEMENT_RULES
 )
 
 ORCHESTRATOR_PROMPT = (
@@ -93,6 +96,10 @@ in free GPUs, add up their GPU requests and give the sum.
 
 """
     + TIME_WINDOW_RULES
+    + """
+
+"""
+    + PLACEMENT_RULES
     + """
 
 The cluster data comes from a simulated scenario. Say so if the question is about a

@@ -33,6 +33,14 @@ as an estimate for now, is fine. Before linking past spend to a workload or a no
 when it started against the cost window: a workload admitted admittedMinutes before
 asOf, or a node NotReady since a time after the window's end, cannot explain that spend."""
 
+# Shared with the multi-agent prompts: answers stated where a pending workload would
+# run as fact, though no tool reports Kueue ResourceFlavors or placement.
+PLACEMENT_RULES = """\
+No tool shows which node pool or Kueue ResourceFlavor a pending workload would be placed
+on, or whether one workload can use GPUs from more than one pool. Any statement that a
+pending workload would run on a named pool, on one pool's free GPUs, or across pools is an
+assumption: say so in the same sentence, even when the GPU numbers would add up."""
+
 SYSTEM_PROMPT = (
     """\
 You are an operations assistant for a Kubernetes cluster that runs HPC and GPU workloads.
@@ -55,6 +63,10 @@ Name the workloads that fit together and give the sum.
 
 """
     + TIME_WINDOW_RULES
+    + """
+
+"""
+    + PLACEMENT_RULES
     + """
 
 The cluster data comes from a simulated scenario. Say so if the question is about a
