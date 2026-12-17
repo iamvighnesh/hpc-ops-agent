@@ -42,6 +42,10 @@ func (failingBackend) Workloads(context.Context) ([]backend.Workload, error) {
 	return nil, errUnavailable
 }
 
+func (failingBackend) ResourceFlavors(context.Context) ([]backend.ResourceFlavor, error) {
+	return nil, errUnavailable
+}
+
 func (failingBackend) CostAllocations(context.Context, time.Time, time.Time) ([]backend.CostAllocation, error) {
 	return nil, errUnavailable
 }

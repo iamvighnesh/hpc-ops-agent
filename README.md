@@ -28,7 +28,7 @@ uv sync
 uv run pytest
 ```
 
-The MCP server reads a simulated scenario by default. With `-backend kube` it reads the cluster in the current kubeconfig context instead: nodes are grouped into pools by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), GPUs are the `nvidia.com/gpu` resource, and the job queue comes from Kueue's `v1beta2` ClusterQueues, LocalQueues and Workloads. Cost, GPU utilisation and spot eviction data are not read from a cluster yet, so those tools return an error in kube mode.
+The MCP server reads a simulated scenario by default. With `-backend kube` it reads the cluster in the current kubeconfig context instead: nodes are grouped into pools by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), GPUs are the `nvidia.com/gpu` resource, and the job queue comes from Kueue's `v1beta2` ClusterQueues, LocalQueues, Workloads and ResourceFlavors, with each flavor's free GPUs counted on the Ready nodes that carry its node labels. Cost, GPU utilisation and spot eviction data are not read from a cluster yet, so those tools return an error in kube mode.
 
 ### Local cluster
 

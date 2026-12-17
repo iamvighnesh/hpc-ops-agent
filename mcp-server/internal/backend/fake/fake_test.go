@@ -2,6 +2,7 @@ package fake_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -31,8 +32,9 @@ nodePools:
   readyNodes: 1
 `
 
-// queueYAML is a valid scenario with one ClusterQueue of 8 GPUs and an
-// open workloads list, so each case appends one or two workloads.
+// queueYAML is a valid scenario with one ClusterQueue of 8 GPUs in one
+// flavor f and an open workloads list, so each case appends one or two
+// workloads.
 const queueYAML = `name: x
 asOf: 2026-12-15T09:00:00Z
 cluster:
@@ -40,6 +42,9 @@ cluster:
 clusterQueues:
 - name: q
   gpuQuota: 8
+  flavors: [{name: f, gpuQuota: 8}]
+resourceFlavors:
+- name: f
 workloads:
 `
 
@@ -69,8 +74,11 @@ nodePools:
 clusterQueues:
 - name: q
   gpuQuota: 8
+  flavors: [{name: f, gpuQuota: 8}]
+resourceFlavors:
+- {name: f, nodePools: [gpu]}
 workloads:
-- {name: w, workloadName: job-w-1, namespace: ns, clusterQueue: q, status: admitted, gpus: 4, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}
+- {name: w, workloadName: job-w-1, namespace: ns, clusterQueue: q, status: admitted, flavor: f, gpus: 4, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}
 gpuUsage:
 `
 
@@ -133,14 +141,14 @@ func TestParse(t *testing.T) {
 		},
 		{
 			name:    "admitted without admittedAt",
-			yaml:    queueYAML + "- {name: a, clusterQueue: q, status: admitted, gpus: 1, createdAt: 2026-12-15T08:00:00Z}\n",
+			yaml:    queueYAML + "- {name: a, clusterQueue: q, status: admitted, flavor: f, gpus: 1, createdAt: 2026-12-15T08:00:00Z}\n",
 			wantErr: "admittedAt must be between",
 		},
 		{
 			name: "admitted over quota",
 			yaml: queueYAML +
-				"- {name: a, clusterQueue: q, status: admitted, gpus: 6, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}\n" +
-				"- {name: b, clusterQueue: q, status: admitted, gpus: 6, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}\n",
+				"- {name: a, clusterQueue: q, status: admitted, flavor: f, gpus: 6, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}\n" +
+				"- {name: b, clusterQueue: q, status: admitted, flavor: f, gpus: 6, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}\n",
 			wantErr: "admitted gpus 12 exceed gpuQuota 8",
 		},
 		{
@@ -152,6 +160,52 @@ func TestParse(t *testing.T) {
 			name:    "unknown preemption policy",
 			yaml:    "name: x\nasOf: 2026-12-15T09:00:00Z\nclusterQueues:\n- {name: q, withinQueuePreemption: Always}\n",
 			wantErr: `withinQueuePreemption "Always" must be`,
+		},
+		{
+			name:    "queue without flavors",
+			yaml:    "name: x\nasOf: 2026-12-15T09:00:00Z\nclusterQueues:\n- {name: q, gpuQuota: 8}\n",
+			wantErr: `clusterQueue "q": flavors are required`,
+		},
+		{
+			name: "flavor quotas do not add up",
+			yaml: "name: x\nasOf: 2026-12-15T09:00:00Z\nresourceFlavors: [{name: f}]\n" +
+				"clusterQueues:\n- {name: q, gpuQuota: 8, flavors: [{name: f, gpuQuota: 4}]}\n",
+			wantErr: "flavor quotas add up to 4, not gpuQuota 8",
+		},
+		{
+			name: "unknown flavor",
+			yaml: "name: x\nasOf: 2026-12-15T09:00:00Z\nresourceFlavors: [{name: f}]\n" +
+				"clusterQueues:\n- {name: q, gpuQuota: 8, flavors: [{name: g, gpuQuota: 8}]}\n",
+			wantErr: `unknown flavor "g"`,
+		},
+		{
+			name: "admittedGpus set in scenario",
+			yaml: "name: x\nasOf: 2026-12-15T09:00:00Z\nresourceFlavors: [{name: f}]\n" +
+				"clusterQueues:\n- {name: q, gpuQuota: 8, flavors: [{name: f, gpuQuota: 8, admittedGpus: 2}]}\n",
+			wantErr: "admittedGpus is computed from workloads",
+		},
+		{
+			name:    "flavor on unknown node pool",
+			yaml:    "name: x\nasOf: 2026-12-15T09:00:00Z\nresourceFlavors: [{name: f, nodePools: [nope]}]\n",
+			wantErr: `resourceFlavor "f": unknown node pool "nope"`,
+		},
+		{
+			name: "admitted without flavor",
+			yaml: queueYAML +
+				"- {name: a, workloadName: job-a-1, clusterQueue: q, status: admitted, gpus: 1, createdAt: 2026-12-15T08:00:00Z, admittedAt: 2026-12-15T08:01:00Z}\n",
+			wantErr: `admitted workload needs a flavor of clusterQueue "q"`,
+		},
+		{
+			name: "pending with flavor",
+			yaml: queueYAML +
+				"- {name: a, workloadName: job-a-1, clusterQueue: q, status: pending, flavor: f, gpus: 1, createdAt: 2026-12-15T08:00:00Z}\n",
+			wantErr: "pending workload must not have a flavor",
+		},
+		{
+			name: "usage on a pool outside the workload's flavor",
+			yaml: strings.Replace(usageYAML, "nodePools: [gpu]", "nodePools: []", 1) +
+				"- {namespace: ns, workload: w, pool: gpu, gpus: 4, avgUtilPercent: 50, avgMemoryUsedPercent: 50}\n",
+			wantErr: `pool "gpu" is not a node pool of flavor "f"`,
 		},
 		{
 			name:    "missing workloadName",
@@ -229,6 +283,43 @@ func TestParseQueueDefaults(t *testing.T) {
 	if q.QueueingStrategy != backend.BestEffortFIFO || q.WithinQueuePreemption != backend.PreemptNever {
 		t.Errorf("policies = %q, %q; want %q, %q",
 			q.QueueingStrategy, q.WithinQueuePreemption, backend.BestEffortFIFO, backend.PreemptNever)
+	}
+}
+
+// TestParseFlavors checks the default scenario's flavor facts: admitted GPUs
+// per queue flavor come from the workloads, and a flavor's free GPUs on
+// Ready nodes leave out the NotReady gpu-spot-6.
+func TestParseFlavors(t *testing.T) {
+	data, err := scenarios.Read("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := fake.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queues, err := b.ClusterQueues(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTraining := []backend.QueueFlavor{
+		{Name: "ondemand", GPUQuota: 24, AdmittedGPUs: 24},
+		{Name: "spot", GPUQuota: 40, AdmittedGPUs: 32},
+	}
+	if !reflect.DeepEqual(queues[0].Flavors, wantTraining) {
+		t.Errorf("gpu-training flavors = %+v, want %+v", queues[0].Flavors, wantTraining)
+	}
+
+	flavors, err := b.ResourceFlavors(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []backend.ResourceFlavor{
+		{Name: "ondemand", NodeLabels: map[string]string{"karpenter.sh/capacity-type": "on-demand"}, ReadyNodes: 4, GPUFreeOnReadyNodes: 8},
+		{Name: "spot", NodeLabels: map[string]string{"karpenter.sh/capacity-type": "spot"}, ReadyNodes: 5, GPUFreeOnReadyNodes: 0},
+	}
+	if !reflect.DeepEqual(flavors, want) {
+		t.Errorf("resource flavors = %+v, want %+v", flavors, want)
 	}
 }
 

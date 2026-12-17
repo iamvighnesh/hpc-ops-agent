@@ -68,10 +68,25 @@ clusterQueues:
     gpuQuota: 64
     queueingStrategy: StrictFIFO
     withinQueuePreemption: Never
+    # Kueue tries flavors in this order: on-demand fills first.
+    flavors:
+      - {name: ondemand, gpuQuota: 24}
+      - {name: spot, gpuQuota: 40}
   - name: gpu-inference
     gpuQuota: 16
     queueingStrategy: BestEffortFIFO
     withinQueuePreemption: Never
+    flavors:
+      - {name: spot, gpuQuota: 8}
+      - {name: ondemand, gpuQuota: 8}
+# nodePools is scenario-only: the pools whose nodes carry nodeLabels.
+resourceFlavors:
+  - name: ondemand
+    nodeLabels: {karpenter.sh/capacity-type: on-demand}
+    nodePools: [gpu-ondemand]
+  - name: spot
+    nodeLabels: {karpenter.sh/capacity-type: spot}
+    nodePools: [gpu-spot]
 # workloadName is the Kueue Workload object; the hash suffixes are made up.
 workloads:
   - name: llm-pretrain-a
@@ -82,6 +97,7 @@ workloads:
     priority: 100
     gpus: 16
     status: admitted
+    flavor: ondemand
     createdAt: 2026-12-14T20:00:00Z
     admittedAt: 2026-12-14T20:01:00Z
   - name: llm-pretrain-b
@@ -92,6 +108,7 @@ workloads:
     priority: 100
     gpus: 16
     status: admitted
+    flavor: spot
     createdAt: 2026-12-14T21:00:00Z
     admittedAt: 2026-12-14T21:02:00Z
   - name: finetune-c
@@ -102,6 +119,7 @@ workloads:
     priority: 50
     gpus: 8
     status: admitted
+    flavor: ondemand
     createdAt: 2026-12-15T01:00:00Z
     admittedAt: 2026-12-15T01:00:30Z
   - name: finetune-d
@@ -112,6 +130,7 @@ workloads:
     priority: 50
     gpus: 8
     status: admitted
+    flavor: spot
     createdAt: 2026-12-15T03:30:00Z
     admittedAt: 2026-12-15T03:31:00Z
   - name: eval-e
@@ -122,6 +141,7 @@ workloads:
     priority: 10
     gpus: 8
     status: admitted
+    flavor: spot
     createdAt: 2026-12-15T05:00:00Z
     admittedAt: 2026-12-15T05:00:10Z
   - name: rl-sweep-1
@@ -168,6 +188,7 @@ workloads:
     priority: 200
     gpus: 8
     status: admitted
+    flavor: spot
     createdAt: 2026-12-14T08:00:00Z
     admittedAt: 2026-12-14T08:00:05Z
 costs:

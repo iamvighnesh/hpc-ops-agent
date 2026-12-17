@@ -61,6 +61,9 @@ type Backend interface {
 	SpotEvictions(ctx context.Context, since time.Time) ([]SpotEviction, error)
 	// ClusterQueues returns the state of all cluster queues.
 	ClusterQueues(ctx context.Context) ([]ClusterQueue, error)
+	// ResourceFlavors returns every ResourceFlavor and the free GPUs on the
+	// Ready nodes it maps to.
+	ResourceFlavors(ctx context.Context) ([]ResourceFlavor, error)
 	// Workloads returns pending and admitted workloads; finished ones are left out.
 	Workloads(ctx context.Context) ([]Workload, error)
 	// CostAllocations returns daily allocations dated in [from, to).
@@ -106,11 +109,38 @@ const (
 type ClusterQueue struct {
 	Name     string `json:"name"`
 	GPUQuota int    `json:"gpuQuota"`
+	// Flavors splits GPUQuota by ResourceFlavor, in the order Kueue tries
+	// them. Kueue gives each pod set of a workload one flavor, so a workload
+	// fits only if a single flavor has room for it.
+	Flavors []QueueFlavor `json:"flavors"`
 	// Cohort is empty when the queue belongs to no cohort, so it can
 	// neither borrow unused quota from other queues nor lend its own.
 	Cohort                string `json:"cohort,omitempty"`
 	QueueingStrategy      string `json:"queueingStrategy"`
 	WithinQueuePreemption string `json:"withinQueuePreemption"`
+}
+
+// QueueFlavor is one ResourceFlavor's share of a ClusterQueue's GPU quota.
+type QueueFlavor struct {
+	Name     string `json:"name"`
+	GPUQuota int    `json:"gpuQuota"`
+	// AdmittedGPUs is the quota of this flavor held by admitted workloads.
+	AdmittedGPUs int `json:"admittedGpus"`
+}
+
+// ResourceFlavor is a Kueue ResourceFlavor: the nodes a flavor's quota maps
+// to, and how many GPUs are free on those of them that are Ready.
+type ResourceFlavor struct {
+	Name string `json:"name"`
+	// NodeLabels are the labels a node needs to run pods admitted with this
+	// flavor. Empty matches every node.
+	NodeLabels map[string]string `json:"nodeLabels"`
+	// ReadyNodes counts the Ready nodes that match NodeLabels.
+	ReadyNodes int `json:"readyNodes"`
+	// GPUFreeOnReadyNodes is GPU capacity minus GPUs requested by pods,
+	// summed over the Ready matching nodes. Every queue that uses the flavor
+	// shares these GPUs, and a pod still needs one node with enough room.
+	GPUFreeOnReadyNodes int `json:"gpuFreeOnReadyNodes"`
 }
 
 // Workload is one Kueue Workload: a job waiting for, or holding, quota.
@@ -120,15 +150,19 @@ type Workload struct {
 	// WorkloadName is the name of the Kueue Workload object itself, which
 	// kubectl commands on workloads need. Kueue derives it from the owner's
 	// kind and name plus a hash, for example job-rl-sweep-1-6c1f2.
-	WorkloadName string     `json:"workloadName"`
-	Namespace    string     `json:"namespace"`
-	LocalQueue   string     `json:"localQueue"`
-	ClusterQueue string     `json:"clusterQueue"`
-	Priority     int        `json:"priority"`
-	GPUs         int        `json:"gpus"`
-	Status       string     `json:"status"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	AdmittedAt   *time.Time `json:"admittedAt,omitempty"`
+	WorkloadName string `json:"workloadName"`
+	Namespace    string `json:"namespace"`
+	LocalQueue   string `json:"localQueue"`
+	ClusterQueue string `json:"clusterQueue"`
+	Priority     int    `json:"priority"`
+	GPUs         int    `json:"gpus"`
+	Status       string `json:"status"`
+	// Flavor is the ResourceFlavor an admitted workload's GPUs were assigned
+	// to, empty while pending. Pod sets with different flavors are listed
+	// comma-separated.
+	Flavor     string     `json:"flavor,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	AdmittedAt *time.Time `json:"admittedAt,omitempty"`
 }
 
 // IdleNamespace is the OpenCost name for capacity no workload requested.

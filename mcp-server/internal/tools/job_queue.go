@@ -22,9 +22,11 @@ type JobQueueInput struct {
 	ClusterQueue string `json:"clusterQueue,omitempty" jsonschema:"name of one Kueue ClusterQueue; omit to return all queues"`
 }
 
-// PendingWorkload is one workload waiting for quota. FitsInFreeGPUs
-// compares this workload alone with the queue's free GPUs; it says
-// nothing about whether several pending workloads fit together.
+// PendingWorkload is one workload waiting for quota. Kueue gives a pod set
+// all its GPUs from one flavor, so FitsInFlavor is the first flavor, in the
+// queue's order, whose free quota covers this workload alone, and
+// FitsInFreeGPUs is whether there is one. Neither says whether several
+// pending workloads fit together, nor whether the flavor's nodes have room.
 type PendingWorkload struct {
 	Name           string `json:"name"`
 	WorkloadName   string `json:"workloadName"`
@@ -33,6 +35,7 @@ type PendingWorkload struct {
 	Priority       int    `json:"priority"`
 	GPUs           int    `json:"gpus"`
 	FitsInFreeGPUs bool   `json:"fitsInFreeGpus"`
+	FitsInFlavor   string `json:"fitsInFlavor"`
 	WaitMinutes    int    `json:"waitMinutes"`
 }
 
@@ -44,24 +47,39 @@ type AdmittedWorkload struct {
 	LocalQueue      string `json:"localQueue"`
 	Priority        int    `json:"priority"`
 	GPUs            int    `json:"gpus"`
+	Flavor          string `json:"flavor"`
 	AdmittedMinutes int    `json:"admittedMinutes"`
+}
+
+// QueueFlavorStatus is one flavor's share of a queue's quota, and the free
+// GPUs on the Ready nodes the flavor maps to. GPUFreeOnReadyNodes is shared
+// with every queue using the flavor, and is null when the ResourceFlavor
+// object is missing.
+type QueueFlavorStatus struct {
+	Name                string            `json:"name"`
+	GPUQuota            int               `json:"gpuQuota"`
+	AdmittedGPUs        int               `json:"admittedGpus"`
+	FreeGPUs            int               `json:"freeGpus"`
+	NodeLabels          map[string]string `json:"nodeLabels"`
+	GPUFreeOnReadyNodes *int              `json:"gpuFreeOnReadyNodes"`
 }
 
 // ClusterQueueStatus summarises one ClusterQueue.
 type ClusterQueueStatus struct {
-	Name                  string             `json:"name"`
-	Cohort                string             `json:"cohort"`
-	QueueingStrategy      string             `json:"queueingStrategy"`
-	WithinQueuePreemption string             `json:"withinQueuePreemption"`
-	GPUQuota              int                `json:"gpuQuota"`
-	FreeGPUs              int                `json:"freeGpus"`
-	AdmittedWorkloads     int                `json:"admittedWorkloads"`
-	AdmittedGPUs          int                `json:"admittedGpus"`
-	PendingWorkloads      int                `json:"pendingWorkloads"`
-	PendingGPUs           int                `json:"pendingGpus"`
-	OldestPendingMinutes  int                `json:"oldestPendingMinutes"`
-	Pending               []PendingWorkload  `json:"pending"`
-	Admitted              []AdmittedWorkload `json:"admitted"`
+	Name                  string              `json:"name"`
+	Cohort                string              `json:"cohort"`
+	QueueingStrategy      string              `json:"queueingStrategy"`
+	WithinQueuePreemption string              `json:"withinQueuePreemption"`
+	GPUQuota              int                 `json:"gpuQuota"`
+	FreeGPUs              int                 `json:"freeGpus"`
+	Flavors               []QueueFlavorStatus `json:"flavors"`
+	AdmittedWorkloads     int                 `json:"admittedWorkloads"`
+	AdmittedGPUs          int                 `json:"admittedGpus"`
+	PendingWorkloads      int                 `json:"pendingWorkloads"`
+	PendingGPUs           int                 `json:"pendingGpus"`
+	OldestPendingMinutes  int                 `json:"oldestPendingMinutes"`
+	Pending               []PendingWorkload   `json:"pending"`
+	Admitted              []AdmittedWorkload  `json:"admitted"`
 }
 
 // JobQueueOutput lists ClusterQueues in backend order.
@@ -78,10 +96,14 @@ func addJobQueue(s *mcp.Server, b backend.Backend) {
 			"Also returns the admission policies: cohort (empty means the queue cannot borrow or lend quota), " +
 			"queueingStrategy (StrictFIFO: a head workload that does not fit blocks all behind it; BestEffortFIFO: smaller workloads behind it can still be admitted) " +
 			"and withinQueuePreemption (Never, LowerPriority or LowerOrNewerEqualPriority). " +
+			"flavors splits the quota by Kueue ResourceFlavor in the order Kueue tries them, each with gpuQuota, admittedGpus, freeGpus, " +
+			"the nodeLabels its pods are placed by, and gpuFreeOnReadyNodes: free GPUs on the Ready nodes with those labels, shared by every queue using the flavor " +
+			"(null if unknown). Kueue takes all of a workload's GPUs from one flavor, so a workload is admitted only if one flavor's freeGpus covers it, " +
+			"and its pods run only if that flavor's Ready nodes have room. " +
 			"Lists up to 10 pending workloads, highest priority first, then oldest first. " +
-			"fitsInFreeGpus on a pending workload compares that workload alone with freeGpus; " +
-			"several pending workloads fit together only if the sum of their gpus is at most freeGpus. " +
-			"Also lists up to 10 admitted workloads, lowest priority first, then most recently admitted first. " +
+			"fitsInFlavor on a pending workload is the first flavor whose freeGpus covers that workload alone (empty if none) and fitsInFreeGpus says whether one does; " +
+			"several pending workloads fit together only if the sum of their gpus fits in the flavors' freeGpus. " +
+			"Also lists up to 10 admitted workloads, lowest priority first, then most recently admitted first, each with the flavor it was admitted to. " +
 			"name is the owning job; workloadName is the Kueue Workload object for kubectl commands on workloads. " +
 			"Pass a ClusterQueue name to get one queue.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
@@ -104,11 +126,15 @@ func jobQueueHandler(b backend.Backend) mcp.ToolHandlerFor[JobQueueInput, JobQue
 		if err != nil {
 			return nil, JobQueueOutput{}, fmt.Errorf("read workloads: %w", err)
 		}
+		flavors, err := b.ResourceFlavors(ctx)
+		if err != nil {
+			return nil, JobQueueOutput{}, fmt.Errorf("read resource flavors: %w", err)
+		}
 
 		now := b.Now()
 		out := JobQueueOutput{AsOf: now, Queues: make([]ClusterQueueStatus, 0, len(queues))}
 		for _, q := range queues {
-			out.Queues = append(out.Queues, summarizeQueue(q, workloads, now))
+			out.Queues = append(out.Queues, summarizeQueue(q, workloads, flavors, now))
 		}
 		return nil, out, nil
 	}
@@ -125,13 +151,16 @@ func pickQueue(queues []backend.ClusterQueue, name string) ([]backend.ClusterQue
 	return nil, fmt.Errorf("clusterQueue %q not found; available queues: %s", name, strings.Join(names, ", "))
 }
 
-func summarizeQueue(q backend.ClusterQueue, workloads []backend.Workload, now time.Time) ClusterQueueStatus {
+func summarizeQueue(
+	q backend.ClusterQueue, workloads []backend.Workload, flavors []backend.ResourceFlavor, now time.Time,
+) ClusterQueueStatus {
 	st := ClusterQueueStatus{
 		Name:                  q.Name,
 		Cohort:                q.Cohort,
 		QueueingStrategy:      q.QueueingStrategy,
 		WithinQueuePreemption: q.WithinQueuePreemption,
 		GPUQuota:              q.GPUQuota,
+		Flavors:               queueFlavors(q.Flavors, flavors),
 		Pending:               []PendingWorkload{},
 		Admitted:              []AdmittedWorkload{},
 	}
@@ -165,6 +194,7 @@ func summarizeQueue(q backend.ClusterQueue, workloads []backend.Workload, now ti
 		wait := int(now.Sub(w.CreatedAt).Minutes())
 		st.OldestPendingMinutes = max(st.OldestPendingMinutes, wait)
 		if i < maxListed {
+			flavor := firstFittingFlavor(st.Flavors, w.GPUs)
 			st.Pending = append(st.Pending, PendingWorkload{
 				Name:           w.Name,
 				WorkloadName:   w.WorkloadName,
@@ -172,7 +202,8 @@ func summarizeQueue(q backend.ClusterQueue, workloads []backend.Workload, now ti
 				LocalQueue:     w.LocalQueue,
 				Priority:       w.Priority,
 				GPUs:           w.GPUs,
-				FitsInFreeGPUs: w.GPUs <= st.FreeGPUs,
+				FitsInFreeGPUs: flavor != "",
+				FitsInFlavor:   flavor,
 				WaitMinutes:    wait,
 			})
 		}
@@ -194,10 +225,44 @@ func summarizeQueue(q backend.ClusterQueue, workloads []backend.Workload, now ti
 			LocalQueue:      w.LocalQueue,
 			Priority:        w.Priority,
 			GPUs:            w.GPUs,
+			Flavor:          w.Flavor,
 			AdmittedMinutes: int(now.Sub(admittedAt(w)).Minutes()),
 		})
 	}
 	return st
+}
+
+// queueFlavors joins a queue's flavor quotas with the ResourceFlavors they
+// name, keeping the queue's flavor order.
+func queueFlavors(quotas []backend.QueueFlavor, flavors []backend.ResourceFlavor) []QueueFlavorStatus {
+	out := make([]QueueFlavorStatus, 0, len(quotas))
+	for _, f := range quotas {
+		st := QueueFlavorStatus{
+			Name:         f.Name,
+			GPUQuota:     f.GPUQuota,
+			AdmittedGPUs: f.AdmittedGPUs,
+			FreeGPUs:     max(f.GPUQuota-f.AdmittedGPUs, 0),
+			NodeLabels:   map[string]string{},
+		}
+		if i := slices.IndexFunc(flavors, func(rf backend.ResourceFlavor) bool { return rf.Name == f.Name }); i >= 0 {
+			st.NodeLabels = flavors[i].NodeLabels
+			free := flavors[i].GPUFreeOnReadyNodes
+			st.GPUFreeOnReadyNodes = &free
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// firstFittingFlavor is the first flavor, in Kueue's order, with free quota
+// for gpus, or "" if none has.
+func firstFittingFlavor(flavors []QueueFlavorStatus, gpus int) string {
+	for _, f := range flavors {
+		if gpus <= f.FreeGPUs {
+			return f.Name
+		}
+	}
+	return ""
 }
 
 // admittedAt returns when w was admitted, or its creation time if the

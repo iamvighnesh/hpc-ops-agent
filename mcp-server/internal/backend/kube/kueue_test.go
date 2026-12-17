@@ -3,6 +3,8 @@ package kube
 import (
 	"context"
 	"errors"
+	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -22,7 +24,7 @@ var (
 	admitted = time.Date(2026, 12, 15, 5, 1, 0, 0, time.UTC)
 )
 
-func gpuFlavor(name string, gpus int64) kueue.FlavorQuotas {
+func flavorQuota(name string, gpus int64) kueue.FlavorQuotas {
 	return kueue.FlavorQuotas{
 		Name: kueue.ResourceFlavorReference(name),
 		Resources: []kueue.ResourceQuota{
@@ -84,10 +86,18 @@ func condition(kind string, status metav1.ConditionStatus, at time.Time) workloa
 	}
 }
 
-func admittedTo(clusterQueue string) workloadOption {
+// admittedTo reserves quota in clusterQueue, with one pod set assignment
+// per flavor given (none leaves the GPU flavor unknown).
+func admittedTo(clusterQueue string, flavors ...string) workloadOption {
 	return func(wl *kueue.Workload) {
 		condition(kueue.WorkloadQuotaReserved, metav1.ConditionTrue, admitted)(wl)
 		wl.Status.Admission = &kueue.Admission{ClusterQueue: kueue.ClusterQueueReference(clusterQueue)}
+		for i, f := range flavors {
+			wl.Status.Admission.PodSetAssignments = append(wl.Status.Admission.PodSetAssignments, kueue.PodSetAssignment{
+				Name:    kueue.PodSetReference(fmt.Sprintf("set-%d", i)),
+				Flavors: map[corev1.ResourceName]kueue.ResourceFlavorReference{GPUResource: kueue.ResourceFlavorReference(f)},
+			})
+		}
 	}
 }
 
@@ -102,17 +112,24 @@ func TestClusterQueuesSumGPUQuotaAcrossFlavorsAndApplyDefaults(t *testing.T) {
 			Spec: kueue.ClusterQueueSpec{
 				ResourceGroups: []kueue.ResourceGroup{{
 					CoveredResources: []corev1.ResourceName{corev1.ResourceCPU, GPUResource},
-					Flavors:          []kueue.FlavorQuotas{gpuFlavor("spot", 32), gpuFlavor("ondemand", 32)},
+					Flavors:          []kueue.FlavorQuotas{flavorQuota("spot", 32), flavorQuota("ondemand", 32)},
 				}},
 				CohortName:       "research",
 				QueueingStrategy: kueue.StrictFIFO,
 				Preemption:       &kueue.ClusterQueuePreemption{WithinClusterQueue: kueue.PreemptionPolicyLowerPriority},
 			},
+			Status: kueue.ClusterQueueStatus{FlavorsReservation: []kueue.FlavorUsage{{
+				Name: "spot",
+				Resources: []kueue.ResourceUsage{
+					{Name: corev1.ResourceCPU, Total: resource.MustParse("100")},
+					{Name: GPUResource, Total: *resource.NewQuantity(24, resource.DecimalSI)},
+				},
+			}}},
 		},
 		&kueue.ClusterQueue{
 			ObjectMeta: metav1.ObjectMeta{Name: "gpu-inference"},
 			Spec: kueue.ClusterQueueSpec{
-				ResourceGroups: []kueue.ResourceGroup{{Flavors: []kueue.FlavorQuotas{gpuFlavor("ondemand", 16)}}},
+				ResourceGroups: []kueue.ResourceGroup{{Flavors: []kueue.FlavorQuotas{flavorQuota("ondemand", 16)}}},
 			},
 		},
 	)
@@ -122,19 +139,22 @@ func TestClusterQueuesSumGPUQuotaAcrossFlavorsAndApplyDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []backend.ClusterQueue{
-		{Name: "gpu-inference", GPUQuota: 16, QueueingStrategy: backend.BestEffortFIFO, WithinQueuePreemption: backend.PreemptNever},
+		{
+			Name: "gpu-inference", GPUQuota: 16,
+			Flavors:          []backend.QueueFlavor{{Name: "ondemand", GPUQuota: 16}},
+			QueueingStrategy: backend.BestEffortFIFO, WithinQueuePreemption: backend.PreemptNever,
+		},
 		{
 			Name: "gpu-training", GPUQuota: 64, Cohort: "research",
+			Flavors: []backend.QueueFlavor{
+				{Name: "spot", GPUQuota: 32, AdmittedGPUs: 24},
+				{Name: "ondemand", GPUQuota: 32},
+			},
 			QueueingStrategy: backend.StrictFIFO, WithinQueuePreemption: backend.PreemptLowerPriority,
 		},
 	}
-	if len(got) != len(want) {
-		t.Fatalf("got %+v, want %+v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("queue %d = %+v, want %+v", i, got[i], want[i])
-		}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("queues =\n%+v\nwant\n%+v", got, want)
 	}
 }
 
@@ -144,7 +164,7 @@ func TestWorkloadsMapPendingAndAdmittedAndSkipFinishedOrInactive(t *testing.T) {
 		localQueue("team-research", "research", "gpu-training"),
 		localQueue("team-ml", "ml", "gpu-training"),
 		workload("team-research", "rl-sweep-1", "research", 2, 8),
-		workload("team-ml", "eval-e", "ml", 2, 4, admittedTo("gpu-training")),
+		workload("team-ml", "eval-e", "ml", 2, 4, admittedTo("gpu-training", "spot")),
 		workload("team-ml", "done", "ml", 1, 8, admittedTo("gpu-training"),
 			condition(kueue.WorkloadFinished, metav1.ConditionTrue, admitted)),
 		workload("team-ml", "paused", "ml", 1, 8, func(wl *kueue.Workload) { wl.Spec.Active = &inactive }),
@@ -162,7 +182,7 @@ func TestWorkloadsMapPendingAndAdmittedAndSkipFinishedOrInactive(t *testing.T) {
 
 	eval, waiting, rl := got[0], got[1], got[2]
 	if eval.Name != "eval-e" || eval.WorkloadName != "job-eval-e-6c1f2" || eval.Status != backend.WorkloadAdmitted ||
-		eval.GPUs != 8 || eval.ClusterQueue != "gpu-training" || eval.AdmittedAt == nil || !eval.AdmittedAt.Equal(admitted) {
+		eval.GPUs != 8 || eval.ClusterQueue != "gpu-training" || eval.Flavor != "spot" || eval.AdmittedAt == nil || !eval.AdmittedAt.Equal(admitted) {
 		t.Errorf("eval-e = %+v", eval)
 	}
 	if waiting.Name != "waiting" || waiting.Status != backend.WorkloadPending || waiting.AdmittedAt != nil {
@@ -175,6 +195,55 @@ func TestWorkloadsMapPendingAndAdmittedAndSkipFinishedOrInactive(t *testing.T) {
 	}
 	if rl != wantRL {
 		t.Errorf("rl-sweep-1 = %+v, want %+v", rl, wantRL)
+	}
+}
+
+func TestWorkloadFlavorListsDistinctPodSetFlavors(t *testing.T) {
+	b := kueueBackend(workload("ns", "x", "q", 1, 1, admittedTo("cq", "spot", "ondemand", "spot")))
+
+	got, err := b.Workloads(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Flavor != "ondemand,spot" {
+		t.Errorf("flavor = %q, want %q", got[0].Flavor, "ondemand,spot")
+	}
+}
+
+func TestResourceFlavorsCountFreeGPUsOnReadyMatchingNodes(t *testing.T) {
+	spot := map[string]string{"karpenter.sh/capacity-type": "spot"}
+	b := New(
+		fake.NewClientset(
+			node("spot-1", poolLabels("gpu-spot", spot), 8),
+			node("spot-2", poolLabels("gpu-spot", spot), 8),
+			node("spot-3", poolLabels("gpu-spot", spot), 8, notReadySince(created)),
+			node("ondemand-1", poolLabels("gpu-ondemand", nil), 8),
+			gpuPod("a", "spot-1", corev1.PodRunning, 8),
+			gpuPod("b", "spot-2", corev1.PodRunning, 2),
+			gpuPod("done", "spot-2", corev1.PodSucceeded, 6),
+		),
+		kueuefake.NewClientset(
+			&kueue.ResourceFlavor{
+				ObjectMeta: metav1.ObjectMeta{Name: "spot"},
+				Spec:       kueue.ResourceFlavorSpec{NodeLabels: spot},
+			},
+			&kueue.ResourceFlavor{ObjectMeta: metav1.ObjectMeta{Name: "any"}},
+		),
+		Options{},
+	)
+
+	got, err := b.ResourceFlavors(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []backend.ResourceFlavor{
+		// No node labels: every Ready node, ondemand-1 included.
+		{Name: "any", NodeLabels: map[string]string{}, ReadyNodes: 3, GPUFreeOnReadyNodes: 14},
+		// spot-3 is not Ready, so its 8 free GPUs do not count.
+		{Name: "spot", NodeLabels: spot, ReadyNodes: 2, GPUFreeOnReadyNodes: 6},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("flavors =\n%+v\nwant\n%+v", got, want)
 	}
 }
 
@@ -196,5 +265,8 @@ func TestKueueMethodsWithoutAKueueClientAreNotAvailable(t *testing.T) {
 	}
 	if _, err := b.Workloads(context.Background()); !errors.Is(err, ErrNotAvailable) {
 		t.Errorf("Workloads error = %v, want ErrNotAvailable", err)
+	}
+	if _, err := b.ResourceFlavors(context.Background()); !errors.Is(err, ErrNotAvailable) {
+		t.Errorf("ResourceFlavors error = %v, want ErrNotAvailable", err)
 	}
 }
