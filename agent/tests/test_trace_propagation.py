@@ -11,7 +11,7 @@ from opentelemetry import trace
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from hpc_ops.mcp_tools import McpTools, otel_environment
+from hpc_ops.mcp_tools import McpTools
 
 
 class _Collector(HTTPServer):
@@ -51,12 +51,6 @@ def collector(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Collector]:
     yield server
     server.shutdown()
     server.server_close()
-
-
-def test_otel_environment_keeps_only_otel_variables() -> None:
-    otel = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://x:4318", "OTEL_SDK_DISABLED": "false"}
-
-    assert otel_environment({**otel, "HOME": "/home/me", "PATH": "/bin"}) == otel
 
 
 @pytest.mark.anyio

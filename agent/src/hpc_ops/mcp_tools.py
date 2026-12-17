@@ -10,6 +10,14 @@ from mcp import Client, MCPError, StdioServerParameters
 from mcp.types import TextContent
 
 
+class ServerStartError(RuntimeError):
+    """The MCP server process exited before the session started.
+
+    The server writes its own reason to stderr, which the agent's terminal shows,
+    for example a kubeconfig it could not load.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
     """A tool the model can call, in a provider-neutral shape."""
@@ -27,14 +35,21 @@ class ToolOutput:
     is_error: bool = False
 
 
-def otel_environment(env: Mapping[str, str] = os.environ) -> dict[str, str]:
-    """Return the OTEL_* variables to pass to the server process.
+def server_environment(env: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """Return the variables to pass to the server process on top of the safe ones.
 
-    The stdio client starts the server with only a few safe variables, such as PATH.
-    Passing the OpenTelemetry ones on lets the server export its spans to the same
-    collector as the agent; the trace context itself travels in each request's _meta.
+    The stdio client starts the server with only a few safe variables, such as PATH
+    and HOME. Two more groups are passed on:
+    - OTEL_* lets the server export its spans to the same collector as the agent;
+      the trace context itself travels in each request's _meta.
+    - KUBECONFIG lets the kube backend read the same cluster as kubectl in the
+      agent's shell, instead of falling back to ~/.kube/config.
     """
-    return {name: value for name, value in env.items() if name.startswith("OTEL_")}
+    return {
+        name: value
+        for name, value in env.items()
+        if name.startswith("OTEL_") or name == "KUBECONFIG"
+    }
 
 
 class McpTools:
@@ -48,11 +63,16 @@ class McpTools:
     """
 
     def __init__(self, command: str, args: Sequence[str] = ()) -> None:
-        params = StdioServerParameters(command=command, args=list(args), env=otel_environment())
+        params = StdioServerParameters(command=command, args=list(args), env=server_environment())
         self._client = Client(params)
 
     async def __aenter__(self) -> Self:
-        await self._client.__aenter__()
+        try:
+            await self._client.__aenter__()
+        except* MCPError as group:
+            raise ServerStartError(
+                "the MCP server exited before the session started; its error is above"
+            ) from group
         return self
 
     async def __aexit__(

@@ -40,7 +40,16 @@ make e2e   # run the kube backend tests against it
 make down  # delete the cluster
 ```
 
-Timestamps and Workload name hashes come from the live cluster, so they differ from the scenario's. The agent CLI does not pass `-backend kube` to the server yet.
+Timestamps and Workload name hashes come from the live cluster, so they differ from the scenario's.
+
+To ask the agent about the cluster instead of the embedded scenario, run it with `--backend kube`. The server reads the current kubeconfig context, following `$KUBECONFIG` like kubectl. `--kubeconfig`, `--cluster-name` and `--pool-label` override that, and the run record stores the backend in `settings.backend`.
+
+```bash
+cd agent
+uv run hpc-ops ask "Why is rl-sweep-1 still pending?" --backend kube
+```
+
+Cost, GPU utilisation and spot eviction tools return an error on this backend, so answers that need them say the data is not available.
 
 ## Design principles
 
