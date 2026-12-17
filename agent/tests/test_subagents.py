@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 import pytest
@@ -134,6 +135,40 @@ async def test_orchestrator_delegates_and_answers_from_the_report(
     assert sub.parent.span_id == parent.context.span_id
     assert sub.attributes is not None
     assert sub.attributes["gen_ai.conversation.id"] == "run-1"
+
+
+class SystemRoutedModel:
+    """Answers each sub-agent at once from its system prompt; the first sub-agent
+    to ask is held back so it finishes after the second."""
+
+    model = "fake"
+    provider = "fake"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def complete(self, *, system: str, messages: Any, tools: Any) -> AssistantMessage:
+        self.calls += 1
+        if self.calls == 1:
+            await asyncio.sleep(0.05)
+        name = next(a.name for a in SUBAGENTS if a.system == system)
+        return AssistantMessage(f"report from {name}", usage=Usage(1, 1))
+
+
+@pytest.mark.anyio
+async def test_delegates_keep_runs_in_call_order_when_they_finish_out_of_order() -> None:
+    delegates = Delegates(model=SystemRoutedModel(), tools=AllTools())
+
+    reports = await asyncio.gather(
+        delegates.call(CLUSTER_HEALTH.tool_name, {"question": "nodes?"}),
+        delegates.call(WORKLOAD_AND_COST.tool_name, {"question": "queue?"}),
+    )
+
+    assert [r.text for r in reports] == [
+        f"report from {CLUSTER_HEALTH.name}",
+        f"report from {WORKLOAD_AND_COST.name}",
+    ]
+    assert [run.name for run in delegates.runs] == [CLUSTER_HEALTH.name, WORKLOAD_AND_COST.name]
 
 
 @pytest.mark.anyio

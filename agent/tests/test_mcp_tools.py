@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 
@@ -76,3 +77,16 @@ async def test_a_server_that_exits_at_start_raises_server_start_error(
     with pytest.raises(ServerStartError):
         async with McpTools(str(server_binary), ["-backend", "kube"]):
             pass
+
+
+@pytest.mark.anyio
+async def test_concurrent_calls_share_one_server_session(server_binary: Path) -> None:
+    async with McpTools(str(server_binary)) as tools:
+        queue, pools = await asyncio.gather(
+            tools.call("get_job_queue", {}),
+            tools.call("get_nodepool_status", {}),
+        )
+
+    assert not queue.is_error and not pools.is_error
+    assert "queues" in json.loads(queue.text)
+    assert "pools" in json.loads(pools.text)

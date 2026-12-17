@@ -1,5 +1,6 @@
 """The agent loop: ask the model, run the tools it asks for, repeat until it answers."""
 
+import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -186,13 +187,16 @@ async def _loop(
         messages.append(reply)
 
         if reply.stop == "tool_use" and reply.tool_calls:
-            results: list[ToolResult] = []
-            for call in reply.tool_calls:
-                output = await _call_tool(tools, call)
-                if on_tool_call is not None:
-                    on_tool_call(call, output)
-                results.append(ToolResult(call.id, output))
-            messages.append(ToolResultsMessage(tuple(results)))
+            # Every tool is read-only, so the calls of one turn run concurrently.
+            # Results keep the model's order; the observer sees each call as it ends.
+            outputs = await asyncio.gather(
+                *(_call_and_observe(tools, call, on_tool_call) for call in reply.tool_calls)
+            )
+            results = tuple(
+                ToolResult(call.id, output)
+                for call, output in zip(reply.tool_calls, outputs, strict=True)
+            )
+            messages.append(ToolResultsMessage(results))
             continue
 
         # Never run tools from a refused or truncated turn: their inputs may be incomplete.
@@ -240,6 +244,15 @@ async def _complete(
             }
         )
         return reply
+
+
+async def _call_and_observe(
+    tools: Tools, call: ToolCall, on_tool_call: ToolObserver | None
+) -> ToolOutput:
+    output = await _call_tool(tools, call)
+    if on_tool_call is not None:
+        on_tool_call(call, output)
+    return output
 
 
 async def _call_tool(tools: Tools, call: ToolCall) -> ToolOutput:

@@ -1,7 +1,9 @@
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 
 from hpc_ops.agent import SYSTEM_PROMPT, run_agent
@@ -125,6 +127,59 @@ async def test_sums_token_usage_across_model_calls() -> None:
     result = await run_agent("q", model=model, tools=tools)
 
     assert result.usage == Usage(300, 60, 50, 10)
+
+
+class BarrierTools:
+    """Tools whose calls all wait until every expected call has started.
+
+    Sequential calls would never get past the first one, so the test times out
+    unless the agent runs the calls of one turn concurrently. The first call is
+    also held back longest, so it finishes last.
+    """
+
+    def __init__(self, expected: int) -> None:
+        self.expected = expected
+        self.started = 0
+        self.all_started = asyncio.Event()
+
+    async def list_tools(self) -> list[ToolSpec]:
+        return [
+            ToolSpec(name, name, {"type": "object"})
+            for name in ("get_job_queue", "get_cost_summary")
+        ]
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> ToolOutput:
+        self.started += 1
+        order = self.started
+        if self.started == self.expected:
+            self.all_started.set()
+        await self.all_started.wait()
+        if order == 1:
+            await asyncio.sleep(0.05)
+        return ToolOutput(name)
+
+
+@pytest.mark.anyio
+async def test_runs_the_tool_calls_of_one_turn_concurrently_and_keeps_their_order() -> None:
+    model = FakeModel([tool_turn(QUEUE_CALL, COST_CALL), AssistantMessage("done")])
+    finished: list[str] = []
+
+    with anyio.fail_after(2):
+        result = await run_agent(
+            "q",
+            model=model,
+            tools=BarrierTools(expected=2),
+            on_tool_call=lambda call, _: finished.append(call.name),
+        )
+
+    assert result.outcome == "answered"
+    # The observer sees calls as they end: the held-back first call ends last.
+    assert finished == ["get_cost_summary", "get_job_queue"]
+    # The model sees results in the order it made the calls.
+    tool_results = model.requests[1].messages[-1]
+    assert isinstance(tool_results, ToolResultsMessage)
+    assert [r.call_id for r in tool_results.results] == ["call_1", "call_2"]
+    assert [r.output.text for r in tool_results.results] == ["get_job_queue", "get_cost_summary"]
 
 
 @pytest.mark.anyio
