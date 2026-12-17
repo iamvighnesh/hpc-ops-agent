@@ -103,18 +103,19 @@ async def run_agent(
     system: str = SYSTEM_PROMPT,
     on_tool_call: ToolObserver | None = None,
     run_id: str | None = None,
+    agent_name: str = telemetry.AGENT_NAME,
 ) -> AgentResult:
     """Run the agent until the model answers, stops, or max_turns model calls are used.
 
-    The run is traced as one invoke_agent span; run_id, if given, becomes its
-    gen_ai.conversation.id so a trace can be matched to its run record.
+    The run is traced as one invoke_agent span named after agent_name; run_id, if given,
+    becomes its gen_ai.conversation.id so a trace can be matched to its run record.
     """
     with _tracer.start_as_current_span(
-        f"invoke_agent {telemetry.AGENT_NAME}",
+        f"invoke_agent {agent_name}",
         kind=SpanKind.INTERNAL,
         attributes={
             telemetry.OPERATION_NAME: "invoke_agent",
-            telemetry.AGENT_NAME_ATTR: telemetry.AGENT_NAME,
+            telemetry.AGENT_NAME_ATTR: agent_name,
             telemetry.PROVIDER_NAME: model.provider,
             telemetry.REQUEST_MODEL: model.model,
         },

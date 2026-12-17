@@ -5,17 +5,22 @@ answer, token usage, and every model turn and tool call in order. Provider-speci
 blocks (such as thinking signatures) are not written.
 
 Each record also says which code and prompt produced it: the package version, the git
-commit and whether the tree had uncommitted changes, and a hash of the system prompt.
+commit and whether the tree had uncommitted changes, and a hash of the prompts.
+
+A record says which mode answered: "single" for one agent with every tool, or "multi"
+for the orchestrator and its sub-agents. In multi mode, messages are the orchestrator's,
+each sub-agent run is listed under subagents, and usage is the total of all of them.
 """
 
 import hashlib
 import json
 import subprocess
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from hpc_ops import __version__
 from hpc_ops.agent import AgentResult
@@ -23,10 +28,15 @@ from hpc_ops.messages import (
     AssistantMessage,
     Message,
     ToolResultsMessage,
+    Usage,
     UserMessage,
 )
+from hpc_ops.subagents import SubAgentRun
 
-SCHEMA_VERSION = 1
+# 2: adds mode and subagents; usage becomes the total across all agents in a run.
+SCHEMA_VERSION = 2
+
+type Mode = Literal["single", "multi"]
 
 # The package's own folder: git commands run here, so the commit is the agent's,
 # whatever folder the CLI was started from.
@@ -90,8 +100,11 @@ def build_record(
     started_at: datetime,
     duration_seconds: float,
     run_id: str | None = None,
+    mode: Mode = "single",
+    subagents: Sequence[SubAgentRun] = (),
 ) -> dict[str, Any]:
     """Return the JSON-ready record for one run."""
+    usage = sum((run.result.usage for run in subagents), result.usage)
     return {
         "schemaVersion": SCHEMA_VERSION,
         "runId": run_id or str(uuid.uuid4()),
@@ -101,6 +114,7 @@ def build_record(
         "agentCommit": provenance.commit,
         "agentDirty": provenance.dirty,
         "promptSha256": provenance.prompt_sha256,
+        "mode": mode,
         "settings": {
             "model": settings.model,
             "effort": settings.effort,
@@ -111,8 +125,9 @@ def build_record(
         "outcome": result.outcome,
         "turns": result.turns,
         "answer": result.answer,
-        "usage": _usage(result),
+        "usage": _usage(usage),
         "messages": [_message(message) for message in result.messages],
+        "subagents": [_subagent(run) for run in subagents],
     }
 
 
@@ -123,8 +138,19 @@ def append_record(path: Path, record: dict[str, Any]) -> None:
         file.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
-def _usage(result: AgentResult) -> dict[str, int]:
-    usage = result.usage
+def _subagent(run: SubAgentRun) -> dict[str, Any]:
+    return {
+        "name": run.name,
+        "question": run.question,
+        "outcome": run.result.outcome,
+        "turns": run.result.turns,
+        "answer": run.result.answer,
+        "usage": _usage(run.result.usage),
+        "messages": [_message(message) for message in run.result.messages],
+    }
+
+
+def _usage(usage: Usage) -> dict[str, int]:
     return {
         "inputTokens": usage.input_tokens,
         "outputTokens": usage.output_tokens,

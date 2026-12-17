@@ -21,6 +21,7 @@ from hpc_ops.anthropic_model import DEFAULT_EFFORT, DEFAULT_MODEL, AnthropicMode
 from hpc_ops.mcp_tools import McpTools, ToolOutput
 from hpc_ops.messages import ToolCall
 from hpc_ops.run_record import RunSettings, append_record, build_record, current_provenance
+from hpc_ops.subagents import MULTI_AGENT_PROMPTS, run_multi_agent
 from hpc_ops.telemetry import build_tracer_provider
 
 SERVER_ENV = "HPC_OPS_MCP_SERVER"
@@ -58,7 +59,18 @@ def build_parser() -> argparse.ArgumentParser:
         choices=get_args(Effort.__value__),
         help="model effort level",
     )
-    ask.add_argument("--max-turns", type=positive_int, default=DEFAULT_MAX_TURNS)
+    ask.add_argument(
+        "--mode",
+        choices=["single", "multi"],
+        default="single",
+        help="single: one agent with every tool; multi: an orchestrator and two sub-agents",
+    )
+    ask.add_argument(
+        "--max-turns",
+        type=positive_int,
+        default=DEFAULT_MAX_TURNS,
+        help="model calls allowed per agent (each sub-agent gets its own budget)",
+    )
     ask.add_argument(
         "--record",
         type=Path,
@@ -100,19 +112,32 @@ async def _ask(args: argparse.Namespace) -> int:
     run_id = str(uuid.uuid4())
     start = time.perf_counter()
     async with McpTools(args.server, ["-scenario", args.scenario]) as tools:
-        result = await run_agent(
-            args.question,
-            model=model,
-            tools=tools,
-            max_turns=args.max_turns,
-            on_tool_call=_print_tool_call,
-            run_id=run_id,
-        )
+        if args.mode == "multi":
+            multi = await run_multi_agent(
+                args.question,
+                model=model,
+                tools=tools,
+                max_turns=args.max_turns,
+                on_tool_call=_print_agent_tool_call,
+                run_id=run_id,
+            )
+            result, subagents, usage = multi.result, multi.subagents, multi.usage
+            prompts = MULTI_AGENT_PROMPTS
+        else:
+            result = await run_agent(
+                args.question,
+                model=model,
+                tools=tools,
+                max_turns=args.max_turns,
+                on_tool_call=_print_tool_call,
+                run_id=run_id,
+            )
+            subagents, usage = (), result.usage
+            prompts = SYSTEM_PROMPT
     duration = time.perf_counter() - start
 
     if result.answer:
         print(result.answer)
-    usage = result.usage
     print(
         f"hpc-ops: {result.turns} turns, {usage.input_tokens} input and "
         f"{usage.output_tokens} output tokens",
@@ -124,10 +149,12 @@ async def _ask(args: argparse.Namespace) -> int:
             args.question,
             result,
             settings,
-            provenance=current_provenance(SYSTEM_PROMPT),
+            provenance=current_provenance(prompts),
             started_at=started_at,
             duration_seconds=duration,
             run_id=run_id,
+            mode=args.mode,
+            subagents=subagents,
         )
         append_record(args.record, record)
         print(f"hpc-ops: run {record['runId']} recorded in {args.record}", file=sys.stderr)
@@ -140,3 +167,8 @@ async def _ask(args: argparse.Namespace) -> int:
 def _print_tool_call(call: ToolCall, output: ToolOutput) -> None:
     status = "error" if output.is_error else "ok"
     print(f"-> {call.name} {json.dumps(call.arguments)} [{status}]", file=sys.stderr)
+
+
+def _print_agent_tool_call(agent: str, call: ToolCall, output: ToolOutput) -> None:
+    status = "error" if output.is_error else "ok"
+    print(f"-> [{agent}] {call.name} {json.dumps(call.arguments)} [{status}]", file=sys.stderr)
