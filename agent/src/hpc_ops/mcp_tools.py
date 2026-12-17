@@ -1,6 +1,7 @@
 """Connection to the hpc-ops MCP server over stdio."""
 
-from collections.abc import Sequence
+import os
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Any, Self
@@ -26,6 +27,16 @@ class ToolOutput:
     is_error: bool = False
 
 
+def otel_environment(env: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """Return the OTEL_* variables to pass to the server process.
+
+    The stdio client starts the server with only a few safe variables, such as PATH.
+    Passing the OpenTelemetry ones on lets the server export its spans to the same
+    collector as the agent; the trace context itself travels in each request's _meta.
+    """
+    return {name: value for name, value in env.items() if name.startswith("OTEL_")}
+
+
 class McpTools:
     """Starts the MCP server as a subprocess and exposes its tools.
 
@@ -37,7 +48,7 @@ class McpTools:
     """
 
     def __init__(self, command: str, args: Sequence[str] = ()) -> None:
-        params = StdioServerParameters(command=command, args=list(args))
+        params = StdioServerParameters(command=command, args=list(args), env=otel_environment())
         self._client = Client(params)
 
     async def __aenter__(self) -> Self:
