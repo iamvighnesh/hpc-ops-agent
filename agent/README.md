@@ -31,6 +31,8 @@ Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--recor
 
 Runs are traced with OpenTelemetry when an OTLP endpoint is set; otherwise nothing is exported. Each run is one trace: an `invoke_agent hpc-ops` span, a `chat <model>` span per model call with token usage, and an `execute_tool <name>` span per tool call, named after the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai). Prompts and answers are not put on spans; the agent span's `gen_ai.conversation.id` is the run record's `runId`.
 
+The trace continues into the MCP server. Under each `execute_tool` span, the `mcp` client library adds an `MCP send tools/call <name>` span and puts its W3C `traceparent` in the request's `_meta`, as [SEP-414](https://modelcontextprotocol.io/seps/414-request-meta) describes. The server, service `hpc-ops-mcp`, reads it and adds a `tools/call <name>` span as its child. The agent passes its `OTEL_*` variables on to the server process, so one `export` traces both.
+
 To view traces locally, run the [Grafana LGTM](https://grafana.com/docs/opentelemetry/docker-lgtm/) development image and point the agent at it. The `export` lasts only for the current terminal session.
 
 ```bash
@@ -46,6 +48,6 @@ To find a run's trace in Grafana:
 1. Open http://localhost:3000/explore and sign in as `admin` / `admin`.
 2. Choose the **Tempo** data source; Explore may open on another one.
 3. Use the **TraceQL** query type with `{ resource.service.name = "hpc-ops" }`, or `{ span.gen_ai.conversation.id = "<runId>" }` for one run, and a time range that covers the run.
-4. Open a trace to see the `invoke_agent` span with its `chat` and `execute_tool` spans; token counts are under span attributes.
+4. Open a trace to see the `invoke_agent` span with its `chat` and `execute_tool` spans, and the server's `tools/call` spans below them; token counts are under span attributes. `{ resource.service.name = "hpc-ops-mcp" }` finds the server's spans.
 
 The image is for development only. Stop and remove it with `docker rm -f lgtm`; its data is not kept.
