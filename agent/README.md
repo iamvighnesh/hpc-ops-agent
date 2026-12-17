@@ -25,11 +25,17 @@ uv run hpc-ops ask "Why is rl-sweep-1 still pending?"
 
 Tool calls and token usage are printed to stderr and the answer to stdout. The cluster data comes from the simulated `default` scenario; choose another with `--scenario`.
 
-Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--record`, turn off with `--no-record`). A record holds the settings, outcome, answer, token usage, and every model turn and tool call. The `runs/` folder is not committed.
+By default one agent with all six tools answers. With `--mode multi`, an orchestrator with no tools of its own delegates to two sub-agents and writes the answer from their reports: `cluster-health` (cluster summary, node pools, spot eviction risk) and `workload-and-cost` (job queue, GPU utilisation, cost). Each sub-agent gets its own `--max-turns` budget, and stderr names the agent that made each tool call.
+
+```bash
+uv run hpc-ops ask --mode multi "Why is rl-sweep-1 still pending?"
+```
+
+Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--record`, turn off with `--no-record`). A record holds the settings, mode, outcome, answer, token usage, and every model turn and tool call. In multi mode it also lists each sub-agent run with its question, answer, usage and messages, and the top-level usage is the total for all agents. The `runs/` folder is not committed.
 
 ## Tracing
 
-Runs are traced with OpenTelemetry when an OTLP endpoint is set; otherwise nothing is exported. Each run is one trace: an `invoke_agent hpc-ops` span, a `chat <model>` span per model call with token usage, and an `execute_tool <name>` span per tool call, named after the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai). Prompts and answers are not put on spans; the agent span's `gen_ai.conversation.id` is the run record's `runId`. Under each `chat` span, the `anthropic` SDK adds its own `anthropic.messages.create` span with retries and HTTP status but no content. The agent turns off the SDK's trace propagation, so no trace ids are sent to the Anthropic API.
+Runs are traced with OpenTelemetry when an OTLP endpoint is set; otherwise nothing is exported. Each run is one trace: an `invoke_agent hpc-ops` span, a `chat <model>` span per model call with token usage, and an `execute_tool <name>` span per tool call, named after the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai). In multi mode, the run span is `invoke_agent orchestrator`, and each sub-agent adds its own `invoke_agent <name>` span under the orchestrator's `execute_tool ask_<name>` span. Prompts and answers are not put on spans; the agent span's `gen_ai.conversation.id` is the run record's `runId`. Under each `chat` span, the `anthropic` SDK adds its own `anthropic.messages.create` span with retries and HTTP status but no content. The agent turns off the SDK's trace propagation, so no trace ids are sent to the Anthropic API.
 
 The trace continues into the MCP server. Under each `execute_tool` span, the `mcp` client library adds an `MCP send tools/call <name>` span and puts its W3C `traceparent` in the request's `_meta`, as [SEP-414](https://modelcontextprotocol.io/seps/414-request-meta) describes. The server, service `hpc-ops-mcp`, reads it and adds a `tools/call <name>` span as its child. The agent passes its `OTEL_*` variables on to the server process, so one `export` traces both.
 

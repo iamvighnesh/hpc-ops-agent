@@ -66,5 +66,49 @@ def test_ask_prints_the_answer_and_records_the_run(
     assert record["outcome"] == "answered"
     assert record["usage"]["inputTokens"] == 300
     assert record["settings"]["effort"] == "high"
-    assert record["agentVersion"] == "0.4.0"
+    assert record["agentVersion"] == "0.5.0"
     assert len(record["promptSha256"]) == 64
+
+
+def test_ask_in_multi_mode_delegates_to_a_subagent_and_records_it(
+    server_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delegate = ToolCall(
+        "call_1", "ask_workload_and_cost", {"question": "Why is rl-sweep-1 pending?"}
+    )
+    queue = ToolCall("call_2", "get_job_queue", {})
+    replies = [
+        AssistantMessage("", (delegate,), "tool_use", Usage(100, 20)),
+        AssistantMessage("", (queue,), "tool_use", Usage(50, 10)),
+        AssistantMessage("gpu-training quota is full.", usage=Usage(60, 10)),
+        AssistantMessage("rl-sweep-1 waits on quota.", usage=Usage(200, 40)),
+    ]
+    monkeypatch.setattr(cli, "AnthropicModel", lambda *args, **kwargs: FakeModel(replies))
+    record_path = tmp_path / "runs.jsonl"
+
+    code = main(
+        [
+            "ask",
+            "Why?",
+            "--mode",
+            "multi",
+            "--server",
+            str(server_binary),
+            "--record",
+            str(record_path),
+        ]
+    )
+
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert out == "rl-sweep-1 waits on quota.\n"
+    assert "-> [workload-and-cost] get_job_queue {} [ok]" in err
+    assert "-> [orchestrator] ask_workload_and_cost" in err
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    assert record["mode"] == "multi"
+    assert record["usage"]["inputTokens"] == 410
+    assert [run["name"] for run in record["subagents"]] == ["workload-and-cost"]
+    assert record["subagents"][0]["outcome"] == "answered"

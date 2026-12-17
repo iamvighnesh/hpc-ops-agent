@@ -23,6 +23,7 @@ from hpc_ops.run_record import (
     build_record,
     current_provenance,
 )
+from hpc_ops.subagents import SubAgentRun
 
 CALL = ToolCall("call_1", "get_job_queue", {"clusterQueue": "gpu-training"})
 RESULT = AgentResult(
@@ -63,7 +64,9 @@ def test_record_has_settings_outcome_usage_and_conversation() -> None:
         run_id="run-1",
     )
 
-    assert record["schemaVersion"] == 1
+    assert record["schemaVersion"] == 2
+    assert record["mode"] == "single"
+    assert record["subagents"] == []
     assert record["runId"] == "run-1"
     assert record["startedAt"] == "2026-12-16T17:00:00+00:00"
     assert record["durationSeconds"] == 12.346
@@ -97,6 +100,37 @@ def test_record_has_settings_outcome_usage_and_conversation() -> None:
         {"callId": "call_1", "isError": False, "text": '{"queues": []}'}
     ]
     assert "opaque" not in json.dumps(record)
+
+
+def test_multi_mode_record_lists_subagent_runs_and_totals_usage() -> None:
+    orchestrator = AgentResult(
+        outcome="answered",
+        answer="Quota.",
+        turns=1,
+        messages=(UserMessage("q"), AssistantMessage("Quota.", usage=Usage(10, 5))),
+    )
+    sub = SubAgentRun("workload-and-cost", "Why is rl-sweep-1 pending?", RESULT)
+
+    record = build_record(
+        "q",
+        orchestrator,
+        SETTINGS,
+        provenance=PROVENANCE,
+        started_at=STARTED,
+        duration_seconds=1.0,
+        mode="multi",
+        subagents=[sub],
+    )
+
+    assert record["mode"] == "multi"
+    assert record["usage"]["inputTokens"] == 310
+    assert record["usage"]["outputTokens"] == 65
+    [entry] = record["subagents"]
+    assert entry["name"] == "workload-and-cost"
+    assert entry["question"] == "Why is rl-sweep-1 pending?"
+    assert entry["outcome"] == "answered"
+    assert entry["usage"]["inputTokens"] == 300
+    assert [m["role"] for m in entry["messages"]] == ["user", "assistant", "tool", "assistant"]
 
 
 def test_append_record_writes_one_line_per_run(tmp_path: Path) -> None:
