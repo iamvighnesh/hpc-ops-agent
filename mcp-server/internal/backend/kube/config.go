@@ -5,6 +5,7 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+	kueueclient "sigs.k8s.io/kueue/client-go/clientset/versioned"
 )
 
 // NewFromKubeconfig returns a Backend for the current context of a
@@ -31,5 +32,9 @@ func NewFromKubeconfig(path string, opts Options) (*Backend, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create Kubernetes client: %w", err)
 	}
-	return New(client, opts), nil
+	kueue, err := kueueclient.NewForConfig(rest)
+	if err != nil {
+		return nil, fmt.Errorf("create Kueue client: %w", err)
+	}
+	return New(client, kueue, opts), nil
 }

@@ -1,10 +1,11 @@
 // Package kube provides a Backend that reads a live Kubernetes cluster.
 //
-// It reads nodes and pods with client-go. Node pools are the values of one
-// node label, by default Karpenter's karpenter.sh/nodepool. Sources that
-// Kubernetes itself does not hold (Kueue, OpenCost, Prometheus and spot
-// eviction history) are not read yet: those methods return ErrNotAvailable,
-// so tools report an error instead of mixing real and simulated data.
+// It reads nodes and pods with client-go, and Kueue ClusterQueues, LocalQueues
+// and Workloads with Kueue's typed client. Node pools are the values of one
+// node label, by default Karpenter's karpenter.sh/nodepool. Sources that the
+// cluster's API server does not hold (OpenCost, Prometheus and spot eviction
+// history) are not read yet: those methods return ErrNotAvailable, so tools
+// report an error instead of mixing real and simulated data.
 package kube
 
 import (
@@ -18,6 +19,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	kueueclient "sigs.k8s.io/kueue/client-go/clientset/versioned"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 )
@@ -61,18 +63,21 @@ type Options struct {
 // Backend reads cluster state through a Kubernetes client.
 type Backend struct {
 	client kubernetes.Interface
+	kueue  kueueclient.Interface
 	opts   Options
 }
 
-// New returns a Backend that reads through client.
-func New(client kubernetes.Interface, opts Options) *Backend {
+// New returns a Backend that reads core objects through client and Kueue
+// objects through kueue. A nil kueue client, for a cluster without Kueue,
+// makes ClusterQueues and Workloads return ErrNotAvailable.
+func New(client kubernetes.Interface, kueue kueueclient.Interface, opts Options) *Backend {
 	if opts.PoolLabel == "" {
 		opts.PoolLabel = DefaultPoolLabel
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Backend{client: client, opts: opts}
+	return &Backend{client: client, kueue: kueue, opts: opts}
 }
 
 // Now implements backend.Backend.
@@ -157,16 +162,6 @@ func (b *Backend) NodePools(ctx context.Context) ([]backend.NodePoolStatus, erro
 // history beyond short-lived events, so this needs another source.
 func (b *Backend) SpotEvictions(_ context.Context, _ time.Time) ([]backend.SpotEviction, error) {
 	return nil, fmt.Errorf("spot evictions: %w", ErrNotAvailable)
-}
-
-// ClusterQueues implements backend.Backend.
-func (b *Backend) ClusterQueues(_ context.Context) ([]backend.ClusterQueue, error) {
-	return nil, fmt.Errorf("Kueue cluster queues: %w", ErrNotAvailable)
-}
-
-// Workloads implements backend.Backend.
-func (b *Backend) Workloads(_ context.Context) ([]backend.Workload, error) {
-	return nil, fmt.Errorf("Kueue workloads: %w", ErrNotAvailable)
 }
 
 // CostAllocations implements backend.Backend.
@@ -273,21 +268,21 @@ func gpusByNode(pods []corev1.Pod) map[string]int {
 		if p.Spec.NodeName == "" || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
 			continue
 		}
-		if n := podGPUs(p); n > 0 {
+		if n := podGPUs(&p.Spec); n > 0 {
 			out[p.Spec.NodeName] += n
 		}
 	}
 	return out
 }
 
-// podGPUs is the pod's effective GPU request, as the scheduler computes it:
+// podGPUs is a pod's effective GPU request, as the scheduler computes it:
 // the larger of the sum over containers and the largest init container.
-func podGPUs(p *corev1.Pod) int {
+func podGPUs(spec *corev1.PodSpec) int {
 	sum := 0
-	for _, c := range p.Spec.Containers {
+	for _, c := range spec.Containers {
 		sum += containerGPUs(c)
 	}
-	for _, c := range p.Spec.InitContainers {
+	for _, c := range spec.InitContainers {
 		sum = max(sum, containerGPUs(c))
 	}
 	return sum

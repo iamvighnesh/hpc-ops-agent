@@ -86,7 +86,7 @@ func newBackend(t *testing.T, objects ...runtime.Object) *Backend {
 		t.Fatal("fake clientset has no FakeDiscovery")
 	}
 	disco.FakedServerVersion = &version.Info{GitVersion: "v1.36.1"}
-	return New(client, Options{ClusterName: "kind-hpc-ops", Now: func() time.Time { return asOf }})
+	return New(client, nil, Options{ClusterName: "kind-hpc-ops", Now: func() time.Time { return asOf }})
 }
 
 func cluster(t *testing.T) *Backend {
@@ -181,7 +181,7 @@ func TestPoolLabelOption(t *testing.T) {
 		node("aks-1", map[string]string{label: "gpunp", scaleSetPriorityLabel: "Spot"}, 4),
 		node("karpenter-1", poolLabels("ignored", nil), 4),
 	)
-	b := New(client, Options{PoolLabel: label})
+	b := New(client, nil, Options{PoolLabel: label})
 
 	got, err := b.NodePools(context.Background())
 	if err != nil {
@@ -249,20 +249,18 @@ func TestPodGPUsUsesTheLargerOfContainersAndInitContainers(t *testing.T) {
 			for _, n := range tt.main {
 				p.Spec.Containers = append(p.Spec.Containers, corev1.Container{Resources: gpus(n)})
 			}
-			if got := podGPUs(&p); got != tt.want {
+			if got := podGPUs(&p.Spec); got != tt.want {
 				t.Errorf("podGPUs = %d, want %d", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestSourcesOutsideKubernetesAreNotAvailable(t *testing.T) {
+func TestSourcesOutsideTheAPIServerAreNotAvailable(t *testing.T) {
 	b := cluster(t)
 	ctx := context.Background()
 	errs := map[string]error{}
 	_, errs["SpotEvictions"] = b.SpotEvictions(ctx, asOf)
-	_, errs["ClusterQueues"] = b.ClusterQueues(ctx)
-	_, errs["Workloads"] = b.Workloads(ctx)
 	_, errs["CostAllocations"] = b.CostAllocations(ctx, asOf, asOf)
 	_, errs["GPUUsage"] = b.GPUUsage(ctx)
 
@@ -275,7 +273,7 @@ func TestSourcesOutsideKubernetesAreNotAvailable(t *testing.T) {
 
 func TestNowIsUTC(t *testing.T) {
 	local := time.FixedZone("UTC+1", 3600)
-	b := New(fake.NewClientset(), Options{Now: func() time.Time { return asOf.In(local) }})
+	b := New(fake.NewClientset(), nil, Options{Now: func() time.Time { return asOf.In(local) }})
 	if got := b.Now(); got.Location() != time.UTC || !got.Equal(asOf) {
 		t.Errorf("Now() = %v, want %v in UTC", got, asOf)
 	}
