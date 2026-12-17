@@ -8,6 +8,9 @@ requires-python = ">=3.13"
 dependencies = [
     "anthropic>=2.21,<3",
     "mcp>=2.3,<3",
+    "opentelemetry-api>=1.46,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.46,<2",
+    "opentelemetry-sdk>=1.46,<2",
 ]
 
 [project.scripts]

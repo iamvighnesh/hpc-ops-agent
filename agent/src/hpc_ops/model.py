@@ -16,6 +16,11 @@ class ModelClient(Protocol):
         """The model identifier, recorded with every run."""
         ...
 
+    @property
+    def provider(self) -> str:
+        """The provider name used in traces, such as "anthropic"."""
+        ...
+
     async def complete(
         self,
         *,
@@ -42,6 +47,7 @@ class FakeModel:
 
     replies: list[AssistantMessage]
     model: str = "fake"
+    provider: str = "fake"
     requests: list[Request] = field(default_factory=list)
 
     async def complete(

@@ -26,3 +26,17 @@ uv run hpc-ops ask "Why is rl-sweep-1 still pending?"
 Tool calls and token usage are printed to stderr and the answer to stdout. The cluster data comes from the simulated `default` scenario; choose another with `--scenario`.
 
 Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--record`, turn off with `--no-record`). A record holds the settings, outcome, answer, token usage, and every model turn and tool call. The `runs/` folder is not committed.
+
+## Tracing
+
+Runs are traced with OpenTelemetry when an OTLP endpoint is set; otherwise nothing is exported. Each run is one trace: an `invoke_agent hpc-ops` span, a `chat <model>` span per model call with token usage, and an `execute_tool <name>` span per tool call, named after the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai). Prompts and answers are not put on spans; the agent span's `gen_ai.conversation.id` is the run record's `runId`.
+
+To view traces locally, run the [Grafana LGTM](https://grafana.com/docs/opentelemetry/docker-lgtm/) development image and point the agent at it:
+
+```bash
+docker run --rm -d --name lgtm -p 3000:3000 -p 4317:4317 -p 4318:4318 grafana/otel-lgtm
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+uv run hpc-ops ask "Why is rl-sweep-1 still pending?"
+```
+
+Open Grafana at http://localhost:3000, go to Explore, choose the Tempo data source and search for service `hpc-ops`. The image is for development only; stop it with `docker stop lgtm`.

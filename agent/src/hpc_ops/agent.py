@@ -4,6 +4,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind, Status, StatusCode
+
+from hpc_ops import telemetry
 from hpc_ops.mcp_tools import ToolOutput, ToolSpec
 from hpc_ops.messages import (
     AssistantMessage,
@@ -51,6 +55,9 @@ Format answers in GitHub-flavoured Markdown, chosen to make the answer quick to 
 
 DEFAULT_MAX_TURNS = 10
 
+# Resolved lazily: a no-op until the CLI installs a tracer provider.
+_tracer = trace.get_tracer("hpc_ops")
+
 type Outcome = Literal["answered", "refused", "max_tokens", "turn_limit", "other"]
 
 
@@ -89,19 +96,57 @@ async def run_agent(
     max_turns: int = DEFAULT_MAX_TURNS,
     system: str = SYSTEM_PROMPT,
     on_tool_call: ToolObserver | None = None,
+    run_id: str | None = None,
 ) -> AgentResult:
-    """Run the agent until the model answers, stops, or max_turns model calls are used."""
+    """Run the agent until the model answers, stops, or max_turns model calls are used.
+
+    The run is traced as one invoke_agent span; run_id, if given, becomes its
+    gen_ai.conversation.id so a trace can be matched to its run record.
+    """
+    with _tracer.start_as_current_span(
+        f"invoke_agent {telemetry.AGENT_NAME}",
+        kind=SpanKind.INTERNAL,
+        attributes={
+            telemetry.OPERATION_NAME: "invoke_agent",
+            telemetry.AGENT_NAME_ATTR: telemetry.AGENT_NAME,
+            telemetry.PROVIDER_NAME: model.provider,
+            telemetry.REQUEST_MODEL: model.model,
+        },
+    ) as span:
+        if run_id is not None:
+            span.set_attribute(telemetry.CONVERSATION_ID, run_id)
+        result = await _loop(question, model, tools, max_turns, system, on_tool_call)
+        usage = result.usage
+        span.set_attributes(
+            {
+                telemetry.OUTCOME: result.outcome,
+                telemetry.TURNS: result.turns,
+                telemetry.USAGE_INPUT_TOKENS: usage.input_tokens,
+                telemetry.USAGE_OUTPUT_TOKENS: usage.output_tokens,
+            }
+        )
+        return result
+
+
+async def _loop(
+    question: str,
+    model: ModelClient,
+    tools: Tools,
+    max_turns: int,
+    system: str,
+    on_tool_call: ToolObserver | None,
+) -> AgentResult:
     specs: Sequence[ToolSpec] = await tools.list_tools()
     messages: list[Message] = [UserMessage(question)]
 
     for turn in range(1, max_turns + 1):
-        reply = await model.complete(system=system, messages=messages, tools=specs)
+        reply = await _complete(model, system, messages, specs)
         messages.append(reply)
 
         if reply.stop == "tool_use" and reply.tool_calls:
             results: list[ToolResult] = []
             for call in reply.tool_calls:
-                output = await tools.call(call.name, call.arguments)
+                output = await _call_tool(tools, call)
                 if on_tool_call is not None:
                     on_tool_call(call, output)
                 results.append(ToolResult(call.id, output))
@@ -122,3 +167,52 @@ async def run_agent(
         return AgentResult(outcome, reply.text, turn, tuple(messages))
 
     return AgentResult("turn_limit", "", max_turns, tuple(messages))
+
+
+async def _complete(
+    model: ModelClient,
+    system: str,
+    messages: Sequence[Message],
+    specs: Sequence[ToolSpec],
+) -> AssistantMessage:
+    """Ask the model for its next message inside a chat span."""
+    with _tracer.start_as_current_span(
+        f"chat {model.model}",
+        kind=SpanKind.CLIENT,
+        attributes={
+            telemetry.OPERATION_NAME: "chat",
+            telemetry.PROVIDER_NAME: model.provider,
+            telemetry.REQUEST_MODEL: model.model,
+        },
+    ) as span:
+        reply = await model.complete(system=system, messages=messages, tools=specs)
+        usage = reply.usage
+        span.set_attributes(
+            {
+                telemetry.RESPONSE_MODEL: reply.model,
+                telemetry.RESPONSE_FINISH_REASONS: [reply.stop],
+                telemetry.USAGE_INPUT_TOKENS: usage.input_tokens,
+                telemetry.USAGE_OUTPUT_TOKENS: usage.output_tokens,
+                telemetry.USAGE_CACHE_READ_INPUT_TOKENS: usage.cache_read_input_tokens,
+                telemetry.USAGE_CACHE_CREATION_INPUT_TOKENS: usage.cache_creation_input_tokens,
+            }
+        )
+        return reply
+
+
+async def _call_tool(tools: Tools, call: ToolCall) -> ToolOutput:
+    """Run one tool call inside an execute_tool span; a tool error marks the span."""
+    with _tracer.start_as_current_span(
+        f"execute_tool {call.name}",
+        kind=SpanKind.INTERNAL,
+        attributes={
+            telemetry.OPERATION_NAME: "execute_tool",
+            telemetry.TOOL_NAME: call.name,
+            telemetry.TOOL_CALL_ID: call.id,
+        },
+    ) as span:
+        output = await tools.call(call.name, call.arguments)
+        if output.is_error:
+            span.set_attribute(telemetry.ERROR_TYPE, "tool_error")
+            span.set_status(Status(StatusCode.ERROR))
+        return output

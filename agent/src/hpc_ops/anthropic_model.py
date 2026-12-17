@@ -56,6 +56,10 @@ class AnthropicModel:
     def model(self) -> str:
         return self._model
 
+    @property
+    def provider(self) -> str:
+        return "anthropic"
+
     async def complete(
         self,
         *,
