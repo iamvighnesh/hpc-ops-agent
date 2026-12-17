@@ -31,12 +31,21 @@ Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--recor
 
 Runs are traced with OpenTelemetry when an OTLP endpoint is set; otherwise nothing is exported. Each run is one trace: an `invoke_agent hpc-ops` span, a `chat <model>` span per model call with token usage, and an `execute_tool <name>` span per tool call, named after the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai). Prompts and answers are not put on spans; the agent span's `gen_ai.conversation.id` is the run record's `runId`.
 
-To view traces locally, run the [Grafana LGTM](https://grafana.com/docs/opentelemetry/docker-lgtm/) development image and point the agent at it:
+To view traces locally, run the [Grafana LGTM](https://grafana.com/docs/opentelemetry/docker-lgtm/) development image and point the agent at it. The `export` lasts only for the current terminal session.
 
 ```bash
-docker run --rm -d --name lgtm -p 3000:3000 -p 4317:4317 -p 4318:4318 grafana/otel-lgtm
+docker run -d --name lgtm -p 3000:3000 -p 4317:4317 -p 4318:4318 grafana/otel-lgtm
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 uv run hpc-ops ask "Why is rl-sweep-1 still pending?"
 ```
 
-Open Grafana at http://localhost:3000, go to Explore, choose the Tempo data source and search for service `hpc-ops`. The image is for development only; stop it with `docker stop lgtm`.
+The stack takes up to a minute to start; `docker ps --filter name=lgtm` shows `healthy` when it is ready, and `docker logs lgtm` shows why if it is not.
+
+To find a run's trace in Grafana:
+
+1. Open http://localhost:3000/explore and sign in as `admin` / `admin`.
+2. Choose the **Tempo** data source; Explore may open on another one.
+3. Use the **TraceQL** query type with `{ resource.service.name = "hpc-ops" }`, or `{ span.gen_ai.conversation.id = "<runId>" }` for one run, and a time range that covers the run.
+4. Open a trace to see the `invoke_agent` span with its `chat` and `execute_tool` spans; token counts are under span attributes.
+
+The image is for development only. Stop and remove it with `docker rm -f lgtm`; its data is not kept.
