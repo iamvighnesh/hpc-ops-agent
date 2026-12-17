@@ -76,7 +76,9 @@ def test_record_has_settings_outcome_usage_and_conversation() -> None:
     assert record["settings"] == {
         "model": "claude-opus-5-5",
         "effort": "high",
+        "backend": "fake",
         "scenario": "default",
+        "clusterName": None,
         "maxTurns": 10,
     }
     assert record["outcome"] == "answered"
@@ -205,3 +207,33 @@ def test_provenance_reports_uncommitted_changes(repo: Path) -> None:
     (repo / "untracked.txt").write_text("ignored\n", encoding="utf-8")
 
     assert current_provenance("p", repo).dirty is True
+
+
+def test_kube_run_records_backend_and_cluster_name_without_a_scenario() -> None:
+    settings = RunSettings(
+        model="claude-opus-5-5",
+        effort="high",
+        max_turns=10,
+        backend="kube",
+        scenario=None,
+        cluster_name="kind-hpc-ops",
+    )
+
+    record = build_record(
+        "Why is rl-sweep-1 pending?",
+        RESULT,
+        settings,
+        provenance=PROVENANCE,
+        started_at=STARTED,
+        duration_seconds=1.0,
+    )
+
+    assert record["schemaVersion"] == 2
+    assert record["settings"] == {
+        "model": "claude-opus-5-5",
+        "effort": "high",
+        "backend": "kube",
+        "scenario": None,
+        "clusterName": "kind-hpc-ops",
+        "maxTurns": 10,
+    }

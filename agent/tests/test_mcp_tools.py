@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from hpc_ops.mcp_tools import McpTools
+from hpc_ops.mcp_tools import McpTools, ServerStartError, server_environment
 
 EXPECTED_TOOLS = {
     "get_cluster_summary",
@@ -54,3 +54,25 @@ async def test_errors_are_returned_not_raised(
 
     assert output.is_error
     assert message in output.text
+
+
+def test_server_environment_passes_otel_variables_and_kubeconfig_only() -> None:
+    passed = {
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://x:4318",
+        "OTEL_SDK_DISABLED": "false",
+        "KUBECONFIG": "/home/me/.kube/kind",
+    }
+    others = {"HOME": "/home/me", "PATH": "/bin", "KUBECONFIG_EXTRA": "x", "ANTHROPIC_API_KEY": "k"}
+
+    assert server_environment({**passed, **others}) == passed
+
+
+@pytest.mark.anyio
+async def test_a_server_that_exits_at_start_raises_server_start_error(
+    server_binary: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("KUBECONFIG", str(tmp_path / "missing"))
+
+    with pytest.raises(ServerStartError):
+        async with McpTools(str(server_binary), ["-backend", "kube"]):
+            pass

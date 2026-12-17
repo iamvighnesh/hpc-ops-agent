@@ -49,8 +49,13 @@ class RunSettings:
 
     model: str
     effort: str
-    scenario: str
     max_turns: int
+    backend: str = "fake"
+    # The fake backend's scenario; None on the kube backend.
+    scenario: str | None = "default"
+    # The --cluster-name given for the kube backend. None means the server used
+    # the kubeconfig context name, or the backend is fake.
+    cluster_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +123,9 @@ def build_record(
         "settings": {
             "model": settings.model,
             "effort": settings.effort,
+            "backend": settings.backend,
             "scenario": settings.scenario,
+            "clusterName": settings.cluster_name,
             "maxTurns": settings.max_turns,
         },
         "question": question,
