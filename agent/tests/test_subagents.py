@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from hpc_ops.agent import SYSTEM_PROMPT
+from hpc_ops.agent import SYSTEM_PROMPT, TIME_WINDOW_RULES
 from hpc_ops.mcp_tools import ToolOutput, ToolSpec
 from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
 from hpc_ops.model import FakeModel
@@ -154,3 +154,10 @@ async def test_a_subagent_that_stops_is_reported_as_a_tool_error() -> None:
     last = model.requests[-1].messages[-1]
     assert isinstance(last, ToolResultsMessage)
     assert last.results[0].output.is_error
+
+
+def test_prompts_that_see_cost_and_utilisation_carry_the_time_window_rules() -> None:
+    assert TIME_WINDOW_RULES in SYSTEM_PROMPT
+    assert TIME_WINDOW_RULES in ORCHESTRATOR_PROMPT
+    assert TIME_WINDOW_RULES in WORKLOAD_AND_COST.system
+    assert "(since)" in CLUSTER_HEALTH.system
