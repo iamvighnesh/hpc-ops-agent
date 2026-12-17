@@ -6,12 +6,14 @@ import json
 import os
 import sys
 import time
+import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
 
 import anthropic
+from opentelemetry import trace
 
 from hpc_ops import __version__
 from hpc_ops.agent import DEFAULT_MAX_TURNS, SYSTEM_PROMPT, run_agent
@@ -19,6 +21,7 @@ from hpc_ops.anthropic_model import DEFAULT_EFFORT, DEFAULT_MODEL, AnthropicMode
 from hpc_ops.mcp_tools import McpTools, ToolOutput
 from hpc_ops.messages import ToolCall
 from hpc_ops.run_record import RunSettings, append_record, build_record, current_provenance
+from hpc_ops.telemetry import build_tracer_provider
 
 SERVER_ENV = "HPC_OPS_MCP_SERVER"
 DEFAULT_RECORD = Path("runs/runs.jsonl")
@@ -78,16 +81,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             "`go build -o bin/hpc-ops-mcp ./cmd/server` in mcp-server/, then pass "
             f"--server or set {SERVER_ENV}."
         )
+    provider = build_tracer_provider()
+    if provider is not None:
+        trace.set_tracer_provider(provider)
     try:
         return asyncio.run(_ask(args))
     except anthropic.AnthropicError as err:
         print(f"hpc-ops: model call failed: {err}", file=sys.stderr)
         return 2
+    finally:
+        if provider is not None:
+            provider.shutdown()  # flushes spans still waiting in the batch processor
 
 
 async def _ask(args: argparse.Namespace) -> int:
     model = AnthropicModel(args.model, effort=args.effort)
     started_at = datetime.now(UTC)
+    run_id = str(uuid.uuid4())
     start = time.perf_counter()
     async with McpTools(args.server, ["-scenario", args.scenario]) as tools:
         result = await run_agent(
@@ -96,6 +106,7 @@ async def _ask(args: argparse.Namespace) -> int:
             tools=tools,
             max_turns=args.max_turns,
             on_tool_call=_print_tool_call,
+            run_id=run_id,
         )
     duration = time.perf_counter() - start
 
@@ -116,6 +127,7 @@ async def _ask(args: argparse.Namespace) -> int:
             provenance=current_provenance(SYSTEM_PROMPT),
             started_at=started_at,
             duration_seconds=duration,
+            run_id=run_id,
         )
         append_record(args.record, record)
         print(f"hpc-ops: run {record['runId']} recorded in {args.record}", file=sys.stderr)
