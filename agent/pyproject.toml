@@ -1,6 +1,6 @@
 [project]
 name = "hpc-ops"
-version = "0.7.0"
+version = "0.8.0"
 description = "Agent orchestrator that answers HPC and GPU cluster operations questions using the hpc-ops-agent MCP server."
 readme = "README.md"
 license = "MIT"

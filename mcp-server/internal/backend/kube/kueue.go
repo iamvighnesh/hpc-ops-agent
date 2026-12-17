@@ -3,6 +3,7 @@ package kube
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -36,6 +37,7 @@ func clusterQueue(cq *kueue.ClusterQueue) backend.ClusterQueue {
 	out := backend.ClusterQueue{
 		Name:                  cq.Name,
 		GPUQuota:              gpuQuota(cq),
+		Flavors:               queueFlavors(cq),
 		Cohort:                string(cq.Spec.CohortName),
 		QueueingStrategy:      string(cq.Spec.QueueingStrategy),
 		WithinQueuePreemption: backend.PreemptNever,
@@ -61,6 +63,35 @@ func gpuQuota(cq *kueue.ClusterQueue) int {
 		}
 	}
 	return total
+}
+
+// queueFlavors lists the flavors that give the queue GPU quota, in the
+// order Kueue tries them, with the quota admitted workloads hold in each
+// (status.flavorsReservation).
+func queueFlavors(cq *kueue.ClusterQueue) []backend.QueueFlavor {
+	reserved := map[string]int{}
+	for _, f := range cq.Status.FlavorsReservation {
+		for _, r := range f.Resources {
+			if r.Name == GPUResource {
+				reserved[string(f.Name)] += int(r.Total.Value())
+			}
+		}
+	}
+	out := []backend.QueueFlavor{}
+	for _, group := range cq.Spec.ResourceGroups {
+		for _, flavor := range group.Flavors {
+			for _, r := range flavor.Resources {
+				if r.Name == GPUResource {
+					out = append(out, backend.QueueFlavor{
+						Name:         string(flavor.Name),
+						GPUQuota:     int(r.NominalQuota.Value()),
+						AdmittedGPUs: reserved[string(flavor.Name)],
+					})
+				}
+			}
+		}
+	}
+	return out
 }
 
 // Workloads implements backend.Backend. A workload that holds quota
@@ -117,6 +148,7 @@ func (b *Backend) Workloads(ctx context.Context) ([]backend.Workload, error) {
 			w.AdmittedAt = &at
 			if wl.Status.Admission != nil {
 				w.ClusterQueue = string(wl.Status.Admission.ClusterQueue)
+				w.Flavor = gpuFlavor(wl.Status.Admission)
 			}
 		}
 		out = append(out, w)
@@ -128,6 +160,67 @@ func (b *Backend) Workloads(ctx context.Context) ([]backend.Workload, error) {
 		return strings.Compare(x.WorkloadName, y.WorkloadName)
 	})
 	return out, nil
+}
+
+// gpuFlavor is the flavor the admission assigned to GPUs, with distinct
+// flavors of different pod sets comma-separated.
+func gpuFlavor(a *kueue.Admission) string {
+	var flavors []string
+	for _, ps := range a.PodSetAssignments {
+		if f, ok := ps.Flavors[GPUResource]; ok && !slices.Contains(flavors, string(f)) {
+			flavors = append(flavors, string(f))
+		}
+	}
+	slices.Sort(flavors)
+	return strings.Join(flavors, ",")
+}
+
+// ResourceFlavors implements backend.Backend. A flavor's nodes are the
+// nodes that carry all of its nodeLabels; only Ready ones count.
+func (b *Backend) ResourceFlavors(ctx context.Context) ([]backend.ResourceFlavor, error) {
+	if b.kueue == nil {
+		return nil, fmt.Errorf("Kueue resource flavors: %w", ErrNotAvailable)
+	}
+	flavors, err := b.kueue.KueueV1beta2().ResourceFlavors().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list Kueue ResourceFlavors: %w", err)
+	}
+	nodes, err := b.client.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list nodes: %w", err)
+	}
+	pods, err := b.client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list pods: %w", err)
+	}
+	allocated := gpusByNode(pods.Items)
+
+	out := make([]backend.ResourceFlavor, 0, len(flavors.Items))
+	for i := range flavors.Items {
+		f := &flavors.Items[i]
+		rf := backend.ResourceFlavor{Name: f.Name, NodeLabels: map[string]string{}}
+		maps.Copy(rf.NodeLabels, f.Spec.NodeLabels)
+		for j := range nodes.Items {
+			n := &nodes.Items[j]
+			if ready, _, _ := readiness(n); !ready || !hasLabels(n.Labels, rf.NodeLabels) {
+				continue
+			}
+			rf.ReadyNodes++
+			rf.GPUFreeOnReadyNodes += max(nodeGPUs(n)-allocated[n.Name], 0)
+		}
+		out = append(out, rf)
+	}
+	return out, nil
+}
+
+// hasLabels reports whether labels contains every key and value of want.
+func hasLabels(labels, want map[string]string) bool {
+	for k, v := range want {
+		if got, ok := labels[k]; !ok || got != v {
+			return false
+		}
+	}
+	return true
 }
 
 // ownerName is the name of the job that owns the workload, or the

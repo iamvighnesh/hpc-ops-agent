@@ -59,9 +59,9 @@ WORKLOAD_AND_COST_PROMPT = (
 Your area is workloads and cost: the Kueue job queue and its admission policies, pending
 and admitted workloads, GPU utilisation and cost. When the question is about freeing GPUs
 or about which workload could be stopped, include the utilisation figures of the
-candidate workloads. Before saying that several pending workloads fit in a queue's free
-GPUs, add up their GPU requests and compare the total with freeGpus; fitsInFreeGpus covers
-each workload alone. Name the workloads that fit together and give the sum.
+candidate workloads. Before saying that several pending workloads fit, add up their GPU
+requests and compare the total with the freeGpus of one flavor; fitsInFlavor covers each
+workload alone. Name the workloads that fit together, the flavor and the sum.
 
 """
     + TIME_WINDOW_RULES
@@ -90,8 +90,8 @@ cluster: when a fix needs an action, recommend it for a human operator to take.
 Before recommending that a workload be stopped, paused or evicted, get its GPU
 utilisation from workload-and-cost and quote the figures, so the operator can weigh what
 would be lost. When a recommendation depends on something the reports do not cover, such
-as whether a job can be placed across node pools, or when running jobs will finish, state
-it as an assumption next to the recommendation. Before saying that several workloads fit
+as whether each pod fits on a single node, or when running jobs will finish, state it as
+an assumption next to the recommendation. Before saying that several workloads fit
 in free GPUs, add up their GPU requests and give the sum.
 
 """

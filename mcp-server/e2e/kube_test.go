@@ -124,8 +124,36 @@ func TestJobQueueMatchesTheDefaultScenario(t *testing.T) {
 			break
 		}
 	}
-	if head := training.Pending[0]; head.GPUs != 16 || head.FitsInFreeGPUs || head.Priority != 100 {
-		t.Errorf("rl-sweep-1 = %+v, want 16 GPUs, priority 100, not fitting", head)
+	if head := training.Pending[0]; head.GPUs != 16 || head.FitsInFreeGPUs || head.FitsInFlavor != "" || head.Priority != 100 {
+		t.Errorf("rl-sweep-1 = %+v, want 16 GPUs, priority 100, fitting no flavor", head)
+	}
+	if next := training.Pending[1]; next.FitsInFlavor != "spot" {
+		t.Errorf("finetune-f fitsInFlavor = %q, want spot", next.FitsInFlavor)
+	}
+
+	// Kueue fills on-demand first, so its quota is full and the 8 free GPUs
+	// are spot quota. The 8 free on-demand GPUs on Ready nodes belong to
+	// gpu-inference's on-demand quota; no Ready spot node has a free GPU.
+	wantFlavors := map[string][4]int{ // quota, admitted, free, free on ready nodes
+		"ondemand": {24, 24, 0, 8},
+		"spot":     {40, 32, 8, 0},
+	}
+	if len(training.Flavors) != 2 || training.Flavors[0].Name != "ondemand" {
+		t.Fatalf("gpu-training flavors = %+v, want ondemand then spot", training.Flavors)
+	}
+	for _, f := range training.Flavors {
+		free := -1
+		if f.GPUFreeOnReadyNodes != nil {
+			free = *f.GPUFreeOnReadyNodes
+		}
+		if got := [4]int{f.GPUQuota, f.AdmittedGPUs, f.FreeGPUs, free}; got != wantFlavors[f.Name] {
+			t.Errorf("gpu-training flavor %s = %v, want %v", f.Name, got, wantFlavors[f.Name])
+		}
+	}
+	for _, w := range training.Admitted {
+		if w.Name == "eval-e" && w.Flavor != "spot" {
+			t.Errorf("eval-e flavor = %q, want spot", w.Flavor)
+		}
 	}
 
 	inference := byName["gpu-inference"]

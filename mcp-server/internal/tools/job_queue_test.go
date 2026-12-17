@@ -7,6 +7,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 )
 
@@ -34,9 +35,25 @@ func TestGetJobQueue(t *testing.T) {
 		OldestPendingMinutes: 180,
 	}
 	counts := training
-	counts.Pending, counts.Admitted = nil, nil
+	counts.Pending, counts.Admitted, counts.Flavors = nil, nil, nil
 	if !reflect.DeepEqual(counts, want) {
 		t.Errorf("gpu-training = %+v, want %+v", counts, want)
+	}
+
+	// On-demand quota is full; the 8 free GPUs are all spot quota, and no
+	// Ready spot node has a free GPU (gpu-spot-6 is NotReady).
+	wantFlavors := []tools.QueueFlavorStatus{
+		{
+			Name: "ondemand", GPUQuota: 24, AdmittedGPUs: 24, FreeGPUs: 0,
+			NodeLabels: map[string]string{"karpenter.sh/capacity-type": "on-demand"}, GPUFreeOnReadyNodes: ptr(8),
+		},
+		{
+			Name: "spot", GPUQuota: 40, AdmittedGPUs: 32, FreeGPUs: 8,
+			NodeLabels: map[string]string{"karpenter.sh/capacity-type": "spot"}, GPUFreeOnReadyNodes: ptr(0),
+		},
+	}
+	if !reflect.DeepEqual(training.Flavors, wantFlavors) {
+		t.Errorf("gpu-training flavors = %+v, want %+v", training.Flavors, wantFlavors)
 	}
 
 	// Priority first, then oldest: eval-g (08:30) before notebook-h (08:50).
@@ -49,12 +66,14 @@ func TestGetJobQueue(t *testing.T) {
 			t.Errorf("pending[%d] = %q, want %q", i, training.Pending[i].Name, name)
 		}
 	}
-	// Each workload is compared alone with the 8 free GPUs: finetune-f,
-	// eval-g and notebook-h each fit, but together they need 13.
-	wantFits := []bool{false, true, true, true}
+	// Each workload is compared alone with each flavor's free GPUs:
+	// rl-sweep-1 (16) fits in no flavor; finetune-f, eval-g and notebook-h
+	// each fit in spot's 8, but together they need 13.
+	wantFits := []string{"", "spot", "spot", "spot"}
 	for i, want := range wantFits {
-		if got := training.Pending[i].FitsInFreeGPUs; got != want {
-			t.Errorf("pending[%d] %s fitsInFreeGpus = %v, want %v", i, training.Pending[i].Name, got, want)
+		p := training.Pending[i]
+		if p.FitsInFlavor != want || p.FitsInFreeGPUs != (want != "") {
+			t.Errorf("pending[%d] %s fitsInFlavor = %q, fitsInFreeGpus = %v; want %q", i, p.Name, p.FitsInFlavor, p.FitsInFreeGPUs, want)
 		}
 	}
 	if got := training.Pending[0].WorkloadName; got != "job-rl-sweep-1-6c1f2" {
@@ -73,8 +92,8 @@ func TestGetJobQueue(t *testing.T) {
 		}
 	}
 	evalE := training.Admitted[0]
-	if evalE.WorkloadName != "job-eval-e-73c9a" || evalE.AdmittedMinutes != 239 {
-		t.Errorf("eval-e = %+v, want workloadName job-eval-e-73c9a and 239 admitted minutes", evalE)
+	if evalE.WorkloadName != "job-eval-e-73c9a" || evalE.AdmittedMinutes != 239 || evalE.Flavor != "spot" {
+		t.Errorf("eval-e = %+v, want workloadName job-eval-e-73c9a, 239 admitted minutes and flavor spot", evalE)
 	}
 
 	inference := got.Queues[1]
@@ -82,6 +101,34 @@ func TestGetJobQueue(t *testing.T) {
 		t.Errorf("gpu-inference pending = %d (list nil: %v), want 0 and an empty list", inference.PendingWorkloads, inference.Pending == nil)
 	}
 }
+
+// noFlavorsBackend is the default scenario with its ResourceFlavor objects
+// missing, as when a queue names a flavor that does not exist.
+type noFlavorsBackend struct{ backend.Backend }
+
+func (noFlavorsBackend) ResourceFlavors(context.Context) ([]backend.ResourceFlavor, error) {
+	return nil, nil
+}
+
+func TestGetJobQueueUnknownResourceFlavorHasNoNodeFacts(t *testing.T) {
+	session := connect(t, noFlavorsBackend{defaultBackend(t)})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_job_queue"})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	got := decode[tools.JobQueueOutput](t, res)
+	for _, f := range got.Queues[0].Flavors {
+		if f.GPUFreeOnReadyNodes != nil || len(f.NodeLabels) != 0 {
+			t.Errorf("flavor %+v, want null gpuFreeOnReadyNodes and no node labels", f)
+		}
+	}
+	// Quota facts do not depend on the ResourceFlavor objects.
+	if f := got.Queues[0].Flavors[1]; f.Name != "spot" || f.FreeGPUs != 8 {
+		t.Errorf("spot flavor = %+v, want 8 free", f)
+	}
+}
+
+func ptr(n int) *int { return &n }
 
 func TestGetJobQueueFilter(t *testing.T) {
 	tests := []struct {

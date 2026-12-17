@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"sigs.k8s.io/yaml"
@@ -25,9 +26,19 @@ type Scenario struct {
 	NodePools     []backend.NodePoolStatus `json:"nodePools"`
 	SpotEvictions []backend.SpotEviction   `json:"spotEvictions"`
 	ClusterQueues []backend.ClusterQueue   `json:"clusterQueues"`
+	Flavors       []Flavor                 `json:"resourceFlavors"`
 	Workloads     []backend.Workload       `json:"workloads"`
 	Costs         []backend.CostAllocation `json:"costs"`
 	GPUUsage      []backend.GPUUsage       `json:"gpuUsage"`
+}
+
+// Flavor is a scenario's ResourceFlavor. A scenario has no nodes, only
+// pools, so NodePools names the pools whose nodes carry NodeLabels; the
+// flavor's free GPUs on Ready nodes are computed from those pools.
+type Flavor struct {
+	Name       string            `json:"name"`
+	NodeLabels map[string]string `json:"nodeLabels"`
+	NodePools  []string          `json:"nodePools"`
 }
 
 // Backend serves the data of one scenario.
@@ -37,6 +48,7 @@ type Backend struct {
 	Pools     []backend.NodePoolStatus
 	Evictions []backend.SpotEviction
 	Queues    []backend.ClusterQueue
+	Flavors   []backend.ResourceFlavor
 	Jobs      []backend.Workload
 	Costs     []backend.CostAllocation
 	Usage     []backend.GPUUsage
@@ -56,12 +68,14 @@ func Parse(data []byte) (*Backend, error) {
 	if err := validate(s); err != nil {
 		return nil, fmt.Errorf("parse scenario %q: %w", s.Name, err)
 	}
+	countFlavorUsage(s.ClusterQueues, s.Workloads)
 	return &Backend{
 		AsOf:      s.AsOf,
 		Summary:   s.Cluster,
 		Pools:     s.NodePools,
 		Evictions: s.SpotEvictions,
 		Queues:    s.ClusterQueues,
+		Flavors:   resourceFlavors(s.Flavors, s.NodePools),
 		Jobs:      s.Workloads,
 		Costs:     s.Costs,
 		Usage:     s.GPUUsage,
@@ -125,6 +139,9 @@ func validate(s Scenario) error {
 	if err := validateQueues(s); err != nil {
 		return err
 	}
+	if err := validateFlavors(s); err != nil {
+		return err
+	}
 	if err := validateWorkloadNames(s.Workloads); err != nil {
 		return err
 	}
@@ -132,7 +149,10 @@ func validate(s Scenario) error {
 	if err := validateCosts(s); err != nil {
 		return err
 	}
-	return validateUsage(s)
+	if err := validateUsage(s); err != nil {
+		return err
+	}
+	return validateUsageFlavors(s)
 }
 
 // validateUsage checks that GPU usage describes admitted workloads only,
@@ -346,6 +366,148 @@ func (b *Backend) SpotEvictions(_ context.Context, since time.Time) ([]backend.S
 		}
 	}
 	return out, nil
+}
+
+// validateFlavors checks the ResourceFlavors, each queue's split of its quota
+// across them, and the flavor of every workload.
+func validateFlavors(s Scenario) error {
+	pools := make(map[string]bool, len(s.NodePools))
+	for _, p := range s.NodePools {
+		pools[p.Name] = true
+	}
+	flavors := make(map[string]bool, len(s.Flavors))
+	for i, f := range s.Flavors {
+		if f.Name == "" || flavors[f.Name] {
+			return fmt.Errorf("resourceFlavors[%d]: name must be set and unique", i)
+		}
+		for _, p := range f.NodePools {
+			if !pools[p] {
+				return fmt.Errorf("resourceFlavor %q: unknown node pool %q", f.Name, p)
+			}
+		}
+		flavors[f.Name] = true
+	}
+
+	queueFlavors := make(map[string]map[string]int, len(s.ClusterQueues))
+	for _, q := range s.ClusterQueues {
+		if len(q.Flavors) == 0 {
+			return fmt.Errorf("clusterQueue %q: flavors are required", q.Name)
+		}
+		quotas := make(map[string]int, len(q.Flavors))
+		total := 0
+		for _, f := range q.Flavors {
+			if !flavors[f.Name] {
+				return fmt.Errorf("clusterQueue %q: unknown flavor %q", q.Name, f.Name)
+			}
+			if _, dup := quotas[f.Name]; dup {
+				return fmt.Errorf("clusterQueue %q: flavor %q listed twice", q.Name, f.Name)
+			}
+			if f.GPUQuota < 0 {
+				return fmt.Errorf("clusterQueue %q: flavor %q: gpuQuota must not be negative", q.Name, f.Name)
+			}
+			if f.AdmittedGPUs != 0 {
+				return fmt.Errorf("clusterQueue %q: flavor %q: admittedGpus is computed from workloads, leave it out", q.Name, f.Name)
+			}
+			quotas[f.Name] = f.GPUQuota
+			total += f.GPUQuota
+		}
+		if total != q.GPUQuota {
+			return fmt.Errorf("clusterQueue %q: flavor quotas add up to %d, not gpuQuota %d", q.Name, total, q.GPUQuota)
+		}
+		queueFlavors[q.Name] = quotas
+	}
+
+	type key struct{ queue, flavor string }
+	admitted := make(map[key]int)
+	for i, w := range s.Workloads {
+		quotas := queueFlavors[w.ClusterQueue]
+		switch w.Status {
+		case backend.WorkloadAdmitted:
+			if _, ok := quotas[w.Flavor]; !ok {
+				return fmt.Errorf("workloads[%d]: admitted workload needs a flavor of clusterQueue %q", i, w.ClusterQueue)
+			}
+			admitted[key{w.ClusterQueue, w.Flavor}] += w.GPUs
+		case backend.WorkloadPending:
+			if w.Flavor != "" {
+				return fmt.Errorf("workloads[%d]: pending workload must not have a flavor", i)
+			}
+		}
+	}
+	for k, used := range admitted {
+		if quota := queueFlavors[k.queue][k.flavor]; used > quota {
+			return fmt.Errorf("clusterQueue %q: flavor %q: admitted gpus %d exceed its gpuQuota %d", k.queue, k.flavor, used, quota)
+		}
+	}
+	return nil
+}
+
+// validateUsageFlavors checks that a workload's GPU usage is reported on a
+// pool its flavor maps to, so the queue and utilisation tools agree on
+// where it runs.
+func validateUsageFlavors(s Scenario) error {
+	flavorPools := make(map[string][]string, len(s.Flavors))
+	for _, f := range s.Flavors {
+		flavorPools[f.Name] = f.NodePools
+	}
+	type key struct{ namespace, name string }
+	flavorOf := make(map[key]string, len(s.Workloads))
+	for _, w := range s.Workloads {
+		flavorOf[key{w.Namespace, w.Name}] = w.Flavor
+	}
+	for i, u := range s.GPUUsage {
+		flavor := flavorOf[key{u.Namespace, u.Workload}]
+		if !slices.Contains(flavorPools[flavor], u.Pool) {
+			return fmt.Errorf("gpuUsage[%d]: pool %q is not a node pool of flavor %q", i, u.Pool, flavor)
+		}
+	}
+	return nil
+}
+
+// countFlavorUsage fills in each queue flavor's admitted GPUs from the
+// admitted workloads.
+func countFlavorUsage(queues []backend.ClusterQueue, workloads []backend.Workload) {
+	for i := range queues {
+		for j := range queues[i].Flavors {
+			f := &queues[i].Flavors[j]
+			for _, w := range workloads {
+				if w.Status == backend.WorkloadAdmitted && w.ClusterQueue == queues[i].Name && w.Flavor == f.Name {
+					f.AdmittedGPUs += w.GPUs
+				}
+			}
+		}
+	}
+}
+
+// resourceFlavors computes each flavor's Ready nodes and free GPUs on them
+// from the pools it maps to: a pool's free GPUs minus those on its
+// not-ready nodes.
+func resourceFlavors(flavors []Flavor, pools []backend.NodePoolStatus) []backend.ResourceFlavor {
+	byName := make(map[string]backend.NodePoolStatus, len(pools))
+	for _, p := range pools {
+		byName[p.Name] = p
+	}
+	out := make([]backend.ResourceFlavor, 0, len(flavors))
+	for _, f := range flavors {
+		rf := backend.ResourceFlavor{Name: f.Name, NodeLabels: f.NodeLabels}
+		if rf.NodeLabels == nil {
+			rf.NodeLabels = map[string]string{}
+		}
+		for _, name := range f.NodePools {
+			p := byName[name]
+			rf.ReadyNodes += p.ReadyNodes
+			rf.GPUFreeOnReadyNodes += p.GPUCapacity - p.GPUAllocated
+			for _, n := range p.NotReadyNodes {
+				rf.GPUFreeOnReadyNodes -= n.GPUCapacity - n.GPUAllocated
+			}
+		}
+		out = append(out, rf)
+	}
+	return out
+}
+
+// ResourceFlavors implements backend.Backend.
+func (b *Backend) ResourceFlavors(_ context.Context) ([]backend.ResourceFlavor, error) {
+	return b.Flavors, nil
 }
 
 // ClusterQueues implements backend.Backend.

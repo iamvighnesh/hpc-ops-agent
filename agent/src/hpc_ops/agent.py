@@ -36,10 +36,14 @@ asOf, or a node NotReady since a time after the window's end, cannot explain tha
 # Shared with the multi-agent prompts: answers stated where a pending workload would
 # run as fact, though no tool reports Kueue ResourceFlavors or placement.
 PLACEMENT_RULES = """\
-No tool shows which node pool or Kueue ResourceFlavor a pending workload would be placed
-on, or whether one workload can use GPUs from more than one pool. Any statement that a
-pending workload would run on a named pool, on one pool's free GPUs, or across pools is an
-assumption: say so in the same sentence, even when the GPU numbers would add up."""
+Kueue takes all of a workload's GPUs from one ResourceFlavor. get_job_queue lists each
+queue's flavors in the order Kueue tries them, with freeGpus (free quota) and
+gpuFreeOnReadyNodes (free GPUs on the flavor's Ready nodes, shared by every queue that uses
+the flavor), the flavor of each admitted workload and fitsInFlavor for each pending one.
+When saying that a workload would be admitted or would run, name the flavor and check both
+numbers: free quota alone does not start pods. Stopping a workload frees quota and node
+GPUs in its own flavor only. The tools do not show whether each pod fits on a single node:
+when an answer depends on it, say it is an assumption in the same sentence."""
 
 SYSTEM_PROMPT = (
     """\
@@ -54,12 +58,12 @@ when a fix needs an action, recommend it for a human operator to take.
 Before recommending that a workload be stopped, paused or evicted, check how it uses its
 GPUs with the utilisation tool and quote the figures, so the operator can weigh what would
 be lost. When a recommendation depends on something the tools do not report, such as
-whether a job can be placed across node pools, or when running jobs will finish, state it
-as an assumption next to the recommendation.
+whether each pod fits on a single node, or when running jobs will finish, state it as an
+assumption next to the recommendation.
 
-Before saying that several pending workloads fit in a queue's free GPUs, add up their GPU
-requests and compare the total with freeGpus; fitsInFreeGpus covers each workload alone.
-Name the workloads that fit together and give the sum.
+Before saying that several pending workloads fit, add up their GPU requests and compare
+the total with the freeGpus of one flavor; fitsInFlavor covers each workload alone. Name
+the workloads that fit together, the flavor and the sum.
 
 """
     + TIME_WINDOW_RULES
