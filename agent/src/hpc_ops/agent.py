@@ -20,7 +20,21 @@ from hpc_ops.messages import (
 )
 from hpc_ops.model import ModelClient
 
-SYSTEM_PROMPT = """\
+# Shared with the multi-agent prompts: answers went wrong by mixing a one-hour
+# utilisation figure with a seven-day cost window, so every prompt that sees both
+# carries the same rule.
+TIME_WINDOW_RULES = """\
+Tool figures cover different times: the cost summary covers whole past days
+(from and to), GPU utilisation the last windowMinutes up to asOf, and the job queue and
+node pools the moment asOf. Compare the windows before combining figures from different
+tools, and say which window each figure covers. Never turn a utilisation figure into
+spend for a past period or a week, even as a labelled estimate; a rate per hour, labelled
+as an estimate for now, is fine. Before linking past spend to a workload or a node, check
+when it started against the cost window: a workload admitted admittedMinutes before
+asOf, or a node NotReady since a time after the window's end, cannot explain that spend."""
+
+SYSTEM_PROMPT = (
+    """\
 You are an operations assistant for a Kubernetes cluster that runs HPC and GPU workloads.
 Answer questions about node pool health, spot eviction risk, the Kueue job queue, GPU
 utilisation and cost by calling the read-only tools provided.
@@ -38,6 +52,10 @@ as an assumption next to the recommendation.
 Before saying that several pending workloads fit in a queue's free GPUs, add up their GPU
 requests and compare the total with freeGpus; fitsInFreeGpus covers each workload alone.
 Name the workloads that fit together and give the sum.
+
+"""
+    + TIME_WINDOW_RULES
+    + """
 
 The cluster data comes from a simulated scenario. Say so if the question is about a
 real production system.
@@ -58,6 +76,7 @@ Format answers in GitHub-flavoured Markdown, chosen to make the answer quick to 
   its Workload (workloadName from the job queue tool) by setting spec.active to false.
 - Include only links that appear in tool output. Never invent a URL.
 - Keep a short answer as plain sentences; add structure only when it helps."""
+)
 
 DEFAULT_MAX_TURNS = 10
 

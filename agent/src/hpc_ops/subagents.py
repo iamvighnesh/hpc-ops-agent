@@ -15,7 +15,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from hpc_ops.agent import DEFAULT_MAX_TURNS, AgentResult, Tools, run_agent
+from hpc_ops.agent import (
+    DEFAULT_MAX_TURNS,
+    TIME_WINDOW_RULES,
+    AgentResult,
+    Tools,
+    run_agent,
+)
 from hpc_ops.mcp_tools import ToolOutput, ToolSpec
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
@@ -25,12 +31,12 @@ You are a specialist sub-agent in an operations assistant for a Kubernetes clust
 runs HPC and GPU workloads. An orchestrator asks you a question; answer it with the
 read-only tools provided. Your report goes to the orchestrator, not to the operator.
 
-Base every claim on tool output and quote the numbers you rely on, with the asOf time
-when a tool returns one. Copy resource names exactly as the tools return them, including
-namespaces and Kueue Workload names (workloadName), because the orchestrator builds
-commands only from names in your report. If the tools cannot answer part of the question,
-say so rather than guessing. When a conclusion depends on something the tools do not
-report, state it as an assumption next to the conclusion.
+Base every claim on tool output and quote the numbers you rely on, with the time window
+or asOf time the tool gives for them. Copy resource names exactly as the tools return
+them, including namespaces and Kueue Workload names (workloadName), because the
+orchestrator builds commands only from names in your report. If the tools cannot answer
+part of the question, say so rather than guessing. When a conclusion depends on something
+the tools do not report, state it as an assumption next to the conclusion.
 
 Report in Markdown: the direct answer first, then the evidence as a short list or table.
 Do not give commands or recommendations; the orchestrator decides what to recommend."""
@@ -41,7 +47,8 @@ CLUSTER_HEALTH_PROMPT = (
 
 Your area is cluster health: the cluster summary, node pools, node readiness and spot
 eviction risk. When free capacity matters, report NotReady nodes and the free GPUs on
-ready nodes for each pool, not only the pool totals."""
+ready nodes for each pool, not only the pool totals. Give the time each NotReady node
+became NotReady (since)."""
 )
 
 WORKLOAD_AND_COST_PROMPT = (
@@ -53,10 +60,14 @@ and admitted workloads, GPU utilisation and cost. When the question is about fre
 or about which workload could be stopped, include the utilisation figures of the
 candidate workloads. Before saying that several pending workloads fit in a queue's free
 GPUs, add up their GPU requests and compare the total with freeGpus; fitsInFreeGpus covers
-each workload alone. Name the workloads that fit together and give the sum."""
+each workload alone. Name the workloads that fit together and give the sum.
+
+"""
+    + TIME_WINDOW_RULES
 )
 
-ORCHESTRATOR_PROMPT = """\
+ORCHESTRATOR_PROMPT = (
+    """\
 You are the orchestrator of an operations assistant for a Kubernetes cluster that runs HPC
 and GPU workloads. You have no cluster tools of your own. Two specialists answer questions
 for you, each with its own read-only tools:
@@ -80,6 +91,10 @@ as whether a job can be placed across node pools, or when running jobs will fini
 it as an assumption next to the recommendation. Before saying that several workloads fit
 in free GPUs, add up their GPU requests and give the sum.
 
+"""
+    + TIME_WINDOW_RULES
+    + """
+
 The cluster data comes from a simulated scenario. Say so if the question is about a
 real production system.
 
@@ -99,6 +114,7 @@ Format answers in GitHub-flavoured Markdown, chosen to make the answer quick to 
   deactivate its Workload (its workloadName) by setting spec.active to false.
 - Include only links that appear in the specialists' reports. Never invent a URL.
 - Keep a short answer as plain sentences; add structure only when it helps."""
+)
 
 
 @dataclass(frozen=True, slots=True)
