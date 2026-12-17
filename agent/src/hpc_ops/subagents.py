@@ -214,7 +214,9 @@ class Delegates:
     """The sub-agents, offered to the orchestrator as tools.
 
     Each call runs one sub-agent to completion and returns its answer as the tool
-    output. Every run is kept in runs, in order, for the run record.
+    output. Calls of one orchestrator turn run concurrently; runs lists every run in
+    the order its call started, so the run record does not depend on which finished
+    first.
     """
 
     model: ModelClient
@@ -222,7 +224,13 @@ class Delegates:
     max_turns: int = DEFAULT_MAX_TURNS
     on_tool_call: SubAgentObserver | None = None
     run_id: str | None = None
-    runs: list[SubAgentRun] = field(default_factory=list)
+    _runs: dict[int, SubAgentRun] = field(default_factory=dict, init=False, repr=False)
+    _started: int = field(default=0, init=False, repr=False)
+
+    @property
+    def runs(self) -> list[SubAgentRun]:
+        """Finished sub-agent runs, in the order their calls started."""
+        return [self._runs[i] for i in sorted(self._runs)]
 
     async def list_tools(self) -> list[ToolSpec]:
         return [ToolSpec(a.tool_name, a.description, _QUESTION_SCHEMA) for a in SUBAGENTS]
@@ -235,6 +243,8 @@ class Delegates:
         if not isinstance(question, str) or not question.strip():
             return ToolOutput("question must be a non-empty string.", is_error=True)
 
+        index = self._started
+        self._started += 1
         observer = self.on_tool_call
         result = await run_agent(
             question,
@@ -246,7 +256,7 @@ class Delegates:
             run_id=self.run_id,
             agent_name=agent.name,
         )
-        self.runs.append(SubAgentRun(agent.name, question, result))
+        self._runs[index] = SubAgentRun(agent.name, question, result)
         if result.outcome != "answered":
             return ToolOutput(
                 f"{agent.name} stopped without an answer ({result.outcome}).",
