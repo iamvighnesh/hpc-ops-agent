@@ -9,6 +9,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from hpc_ops.telemetry import ENDPOINT_VARIABLES
+
 MCP_SERVER_DIR = Path(__file__).resolve().parents[2] / "mcp-server"
 
 
@@ -32,6 +34,17 @@ def server_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
         check=True,
     )
     return binary
+
+
+@pytest.fixture(autouse=True)
+def _no_otlp_export(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ignore OTLP endpoints exported in the developer's shell.
+
+    With one set, cli.main installs an exporting tracer provider, which would
+    send test spans to a real collector and block the in-memory provider below.
+    """
+    for name in ENDPOINT_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(scope="session")
