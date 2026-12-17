@@ -29,7 +29,7 @@ Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--recor
 
 ## Tracing
 
-Runs are traced with OpenTelemetry when an OTLP endpoint is set; otherwise nothing is exported. Each run is one trace: an `invoke_agent hpc-ops` span, a `chat <model>` span per model call with token usage, and an `execute_tool <name>` span per tool call, named after the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai). Prompts and answers are not put on spans; the agent span's `gen_ai.conversation.id` is the run record's `runId`.
+Runs are traced with OpenTelemetry when an OTLP endpoint is set; otherwise nothing is exported. Each run is one trace: an `invoke_agent hpc-ops` span, a `chat <model>` span per model call with token usage, and an `execute_tool <name>` span per tool call, named after the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai). Prompts and answers are not put on spans; the agent span's `gen_ai.conversation.id` is the run record's `runId`. Under each `chat` span, the `anthropic` SDK adds its own `anthropic.messages.create` span with retries and HTTP status but no content. The agent turns off the SDK's trace propagation, so no trace ids are sent to the Anthropic API.
 
 The trace continues into the MCP server. Under each `execute_tool` span, the `mcp` client library adds an `MCP send tools/call <name>` span and puts its W3C `traceparent` in the request's `_meta`, as [SEP-414](https://modelcontextprotocol.io/seps/414-request-meta) describes. The server, service `hpc-ops-mcp`, reads it and adds a `tools/call <name>` span as its child. The agent passes its `OTEL_*` variables on to the server process, so one `export` traces both.
 

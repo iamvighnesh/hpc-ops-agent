@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Literal, cast
 
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, OpenTelemetryOptions
 from anthropic.types.beta import (
     BetaContentBlock,
     BetaContentBlockParam,
@@ -31,6 +31,15 @@ type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 DEFAULT_EFFORT: Effort = "high"
 
+# The SDK's own spans stay on: they record retries and HTTP status under our chat span,
+# without prompt or answer content. Propagation is off so trace ids are not sent to the
+# API in request headers. Passing this option also makes the SDK ignore the
+# ANTHROPIC_OPEN_TELEMETRY* environment variables, so content cannot be turned on there.
+OPEN_TELEMETRY: OpenTelemetryOptions = {
+    "propagation": False,
+    "traces": {"enabled": True, "content_mode": "metadata_only"},
+}
+
 
 class AnthropicModel:
     """Calls Claude with adaptive thinking, explicit effort and server-side refusal fallback.
@@ -50,7 +59,9 @@ class AnthropicModel:
         self._model = model
         self._effort: Effort = effort
         self._max_tokens = max_tokens
-        self._client = client if client is not None else AsyncAnthropic()
+        if client is None:
+            client = AsyncAnthropic(open_telemetry=OPEN_TELEMETRY)
+        self._client = client
 
     @property
     def model(self) -> str:
