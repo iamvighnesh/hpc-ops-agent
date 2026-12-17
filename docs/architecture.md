@@ -1,18 +1,36 @@
-# Architecture (planned)
+# Architecture (milestone 1)
 
-Status: planned design for milestone 1. Components are built incrementally; see the README for current status.
+Status: milestone 1 is partly built. The table below marks each component as built or planned. The diagram shows multi mode; single mode replaces the orchestrator and sub-agents with one agent that holds all six tools.
 
-![hpc-ops-agent architecture (planned)](images/architecture.svg)
+![hpc-ops-agent architecture (milestone 1)](images/architecture.svg)
 
-Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed arrow to Model APIs marks calls that leave the cluster.
+Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed arrow to Model APIs marks calls that leave the machine.
 
 ## Components
 
-| Component | Language | Role |
+| Component | Language | Status | Role |
+| --- | --- | --- | --- |
+| Web UI | TypeScript | Planned | Chat interface with Entra ID sign-in; streams answers over SSE |
+| Agent | Python | Built | `hpc-ops ask` CLI. Single mode: one agent with all MCP tools. Multi mode (`--mode multi`): an orchestrator that delegates to two sub-agents, cluster health, and workload and cost. Tool calls of one model turn run concurrently |
+| MCP server | Go | Built | Six read-only tools behind a `Backend` interface, with a `fake` backend and a `kube` backend |
+| Scenario YAML | YAML | Built | Data for the `fake` backend that makes eval runs and demos repeatable |
+| Local kind cluster | YAML, shell | Built | `make up`: kind, simulated GPU and spot nodes (KWOK), Kueue queues and ResourceFlavors |
+| OpenCost and GPU metrics | | Planned | Cost, GPU utilisation and spot eviction history for the `kube` backend |
+| Telemetry | Go and Python SDKs | Built | OpenTelemetry traces over OTLP/HTTP to Grafana LGTM (Tempo), plus a JSON Lines run record per agent run |
+
+## MCP tools by backend
+
+| Tool | `fake` | `kube` |
 | --- | --- | --- |
-| Web UI | TypeScript | Chat interface with Entra ID sign-in; streams answers over SSE |
-| Agent service | Python | Orchestrator that plans and delegates to two sub-agents: cluster health, and workload and cost |
-| MCP server | Go | Five read-only tools behind a `Backend` interface, with a live `kube` backend and a deterministic `fake` backend |
-| Local kind cluster | Helm | Kubernetes API with simulated GPU and spot nodes (KWOK), Kueue job queues, and OpenCost |
-| Scenario YAML | YAML | Fixed tool responses that make eval runs and demos repeatable |
-| Telemetry | Go and Python SDKs | OpenTelemetry traces to Jaeger, plus a JSON Lines run record per agent run |
+| `get_cluster_summary` | Yes | Yes |
+| `get_nodepool_status` | Yes | Yes |
+| `get_job_queue` | Yes | Yes, from Kueue ClusterQueues, Workloads and ResourceFlavors |
+| `get_spot_eviction_risk` | Yes | Not yet: Kubernetes keeps no eviction history |
+| `get_cost_summary` | Yes | Not yet: needs OpenCost |
+| `get_gpu_utilization` | Yes | Not yet: needs DCGM-style GPU metrics |
+
+## Telemetry
+
+The agent emits OpenTelemetry GenAI spans: `invoke_agent` for each run, `chat` for each model call and `execute_tool` for each tool call. The MCP client injects W3C trace context into the request's `params._meta`, and the MCP server starts one SERVER span per request as a child of that context, so one question produces one trace across both processes. The Anthropic SDK's own client spans are kept, but trace-context propagation to the model API is turned off. Traces are exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+
+Every run is also appended to `agent/runs/runs.jsonl` with the question, settings, messages, token usage, agent version, git commit and prompt hash. The agent-evals repository grades these records offline.
