@@ -50,19 +50,34 @@ kubectl -n kueue-system rollout status deployment/kueue-controller-manager --tim
 log "adding simulated GPU nodes"
 kubectl apply -f "$HERE/cluster/nodes.yaml"
 
-# Kueue's webhooks can refuse requests for a few seconds after the rollout
-# reports ready, so retry the first Kueue objects.
-log "adding Kueue flavors, queues and priority classes"
-for attempt in $(seq 1 30); do
-  if kubectl apply -f "$HERE/cluster/kueue.yaml"; then
+# The Kueue rollout can report ready a few seconds before its webhook accepts
+# connections. Probe the webhook with a server-side dry run of a throwaway
+# ResourceFlavor: it passes through the same admission webhooks but stores
+# nothing. Errors stay quiet until the last attempt.
+kueue_webhook_probe() {
+  kubectl apply --dry-run=server -f - <<'EOF'
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: webhook-probe
+EOF
+}
+
+log "waiting for the Kueue webhook"
+for attempt in $(seq 1 60); do
+  if kueue_webhook_probe >/dev/null 2>&1; then
     break
   fi
-  if [ "$attempt" -eq 30 ]; then
-    echo "Kueue objects were not accepted after 30 attempts" >&2
+  if [ "$attempt" -eq 60 ]; then
+    kueue_webhook_probe >/dev/null || true
+    echo "Kueue webhook did not answer within 2 minutes" >&2
     exit 1
   fi
-  sleep 5
+  sleep 2
 done
+
+log "adding Kueue flavors, queues and priority classes"
+kubectl apply -f "$HERE/cluster/kueue.yaml"
 
 # Admitted jobs go in one at a time, so Kueue assigns flavors in the same
 # order every run and the GPU placement matches the scenario.
