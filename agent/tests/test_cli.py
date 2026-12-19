@@ -5,7 +5,7 @@ import pytest
 
 from hpc_ops import __version__, cli
 from hpc_ops.cli import main
-from hpc_ops.messages import AssistantMessage, ToolCall, Usage
+from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
 from hpc_ops.model import FakeModel
 
 # The one cluster the server serves when started with -backend fake -scenario default.
@@ -98,6 +98,100 @@ def test_ask_rejects_flags_of_the_other_backend(
     assert message in capsys.readouterr().err
 
 
+def test_server_args_pass_a_clusters_file_alone(clusters_file: Path) -> None:
+    assert _server_args("--clusters", str(clusters_file)) == ["-clusters", str(clusters_file)]
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--backend", "fake"],
+        ["--scenario", "default"],
+        ["--backend", "kube", "--kubeconfig", "k"],
+    ],
+)
+def test_ask_rejects_single_cluster_flags_with_a_clusters_file(
+    flags: list[str],
+    clusters_file: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server = tmp_path / "hpc-ops-mcp"
+    server.touch()
+
+    with pytest.raises(SystemExit) as exc:
+        main(["ask", "q", "--server", str(server), "--clusters", str(clusters_file), *flags])
+
+    assert exc.value.code == 2
+    assert "cannot be combined with --clusters" in capsys.readouterr().err
+
+
+def test_ask_rejects_a_missing_clusters_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server = tmp_path / "hpc-ops-mcp"
+    server.touch()
+
+    with pytest.raises(SystemExit) as exc:
+        main(["ask", "q", "--server", str(server), "--clusters", str(tmp_path / "none.yaml")])
+
+    assert exc.value.code == 2
+    assert "clusters file not found" in capsys.readouterr().err
+
+
+def test_ask_scoped_to_one_cluster_sees_only_that_cluster(
+    server_binary: Path,
+    clusters_file: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    replies = [
+        AssistantMessage(
+            "",
+            (
+                ToolCall("call_1", "list_clusters", {}),
+                ToolCall("call_2", "get_job_queue", CLUSTER),
+            ),
+            "tool_use",
+            Usage(100, 20),
+        ),
+        AssistantMessage("Only lab-west is in scope.", usage=Usage(200, 40)),
+    ]
+    model = FakeModel(replies)
+    monkeypatch.setattr(cli, "AnthropicModel", lambda *args, **kwargs: model)
+    record_path = tmp_path / "runs.jsonl"
+
+    code = main(
+        [
+            "ask",
+            "Why?",
+            "--server",
+            str(server_binary),
+            "--clusters",
+            str(clusters_file),
+            "--cluster",
+            "lab-west",
+            "--record",
+            str(record_path),
+        ]
+    )
+
+    err = capsys.readouterr().err
+    assert code == 0
+    assert "-> list_clusters {} [ok]" in err
+    # scenario-default is in the file but outside the scope, so the server refuses it.
+    assert '-> get_job_queue {"cluster": "scenario-default"} [error]' in err
+    results = model.requests[1].messages[-1]
+    assert isinstance(results, ToolResultsMessage)
+    listed = json.loads(results.results[0].output.text)["clusters"]
+    assert [cluster["name"] for cluster in listed] == ["lab-west"]
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    assert record["settings"]["backend"] == "clusters-file"
+    assert record["settings"]["scenario"] is None
+    assert record["settings"]["clusters"] == ["lab-west"]
+
+
 def test_ask_prints_the_answer_and_records_the_run(
     server_binary: Path,
     tmp_path: Path,
@@ -124,6 +218,7 @@ def test_ask_prints_the_answer_and_records_the_run(
     assert record["settings"]["effort"] == "high"
     assert record["settings"]["backend"] == "fake"
     assert record["settings"]["scenario"] == "default"
+    assert record["settings"]["clusters"] is None
     assert record["agentVersion"] == "0.9.0"
     assert len(record["promptSha256"]) == 64
 

@@ -40,7 +40,32 @@ go build -o bin/hpc-ops-mcp ./cmd/server
 ./bin/hpc-ops-mcp -clusters clusters.example.yaml -allow-clusters scenario-default
 ```
 
-The agent does not pass `-clusters` yet; that comes with the API's `clusters` field.
+The agent passes a clusters file to its server with `--clusters FILE`, which replaces `--backend`, `--scenario` and the kube flags. `--cluster NAME`, repeatable, scopes one question: the agent starts its server with `-allow-clusters`, and the run record stores the scope in `settings.clusters` (`null` means every cluster). The example file includes the `kind-hpc-ops` cluster from `make up`: the server builds every listed cluster's backend at start, even one outside the scope, and exits if a kubeconfig context is missing, so run `make up` first or copy the file without that entry.
+
+```bash
+cd agent
+uv run hpc-ops ask "Where are we wasting GPU money?" \
+  --clusters ../mcp-server/clusters.example.yaml --cluster scenario-default
+```
+
+### HTTP API
+
+`hpc-ops serve` takes the same server, backend, model and record flags as `ask` and serves the API the web UI uses, on `127.0.0.1:8000` by default.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/health` | Reports the version and the settings the API runs with |
+| `GET /api/clusters` | Lists the clusters the server serves, as `list_clusters` reports them; 503 if the server cannot start |
+| `POST /api/ask` | Takes `{"question", "mode", "clusters"}` and streams `run`, `tool`, `answer` or `error` as server-sent events |
+
+`clusters` is optional. An unknown or repeated cluster name is rejected with 422 before the stream starts.
+
+```bash
+cd agent
+uv run hpc-ops serve --clusters ../mcp-server/clusters.example.yaml
+curl -N localhost:8000/api/ask -H 'content-type: application/json' \
+  -d '{"question": "Why is rl-sweep-1 still pending?", "clusters": ["scenario-default"]}'
+```
 
 ### Local cluster
 

@@ -1,11 +1,16 @@
-"""HTTP API for the web UI: one endpoint that answers a question as server-sent events.
+"""HTTP API for the web UI: lists the clusters and answers questions as server-sent events.
 
-POST /api/ask takes {"question": ..., "mode": "single" | "multi"} and streams:
+GET /api/clusters lists the clusters the MCP server serves, as list_clusters
+reports them. POST /api/ask takes {"question": ..., "mode": "single" | "multi",
+"clusters": [...]} and streams:
 
 - run: the run id and the settings, sent first
 - tool: one event per finished tool call, with the agent that made it
 - answer: the final Markdown answer, how the run ended and its token usage
 - error: the run failed; the message says why
+
+clusters is optional and scopes the run to those clusters; an unknown name is
+rejected with 422 before the stream starts.
 
 The stream ends after answer or error. POST rather than GET keeps the question out
 of URLs and logs, and lets the browser send an Authorization header later, which
@@ -20,9 +25,9 @@ from collections.abc import AsyncIterator, Callable
 from typing import Annotated, Any
 
 import anthropic
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hpc_ops import __version__
 from hpc_ops.anthropic_model import AnthropicModel
@@ -30,9 +35,15 @@ from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
 from hpc_ops.run_record import Mode
-from hpc_ops.service import AskConfig, ask
+from hpc_ops.service import AskConfig, ask, list_clusters
 
 MAX_QUESTION_LENGTH = 4000
+MAX_CLUSTERS = 50
+
+# The cluster name rule the MCP server enforces (internal/clusters in mcp-server).
+type ClusterName = Annotated[
+    str, Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", max_length=63)
+]
 
 _log = logging.getLogger(__name__)
 
@@ -46,6 +57,41 @@ class AskRequest(BaseModel):
 
     question: Annotated[str, Field(min_length=1, max_length=MAX_QUESTION_LENGTH)]
     mode: Mode = "single"
+    # The clusters to scope the run to; None means every cluster the server serves.
+    clusters: Annotated[list[ClusterName], Field(min_length=1, max_length=MAX_CLUSTERS)] | None = (
+        None
+    )
+
+    @field_validator("clusters")
+    @classmethod
+    def _unique(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("cluster names must be unique")
+        return value
+
+
+class ClusterCache:
+    """The list_clusters result, fetched once on first use.
+
+    The server's clusters are fixed by its flags, so one call is enough. A failed
+    call is not cached, so the next request tries again.
+    """
+
+    def __init__(self, config: AskConfig) -> None:
+        self._config = config
+        self._clusters: list[dict[str, Any]] | None = None
+        self._lock = asyncio.Lock()
+
+    async def get(self) -> list[dict[str, Any]]:
+        """Return the clusters, or raise HTTPException 503 if the server cannot list them."""
+        async with self._lock:
+            if self._clusters is None:
+                try:
+                    self._clusters = await list_clusters(self._config)
+                except (RuntimeError, OSError) as err:  # ServerStartError is a RuntimeError
+                    _log.warning("listing clusters failed: %s", err)
+                    raise HTTPException(503, "the MCP server could not list its clusters") from err
+            return self._clusters
 
 
 def create_app(config: AskConfig, *, model_factory: ModelFactory | None = None) -> FastAPI:
@@ -59,7 +105,21 @@ def create_app(config: AskConfig, *, model_factory: ModelFactory | None = None) 
         return AnthropicModel(settings.model, effort=settings.effort)
 
     make_model = model_factory or default_model
+    cache = ClusterCache(config)
     app = FastAPI(title="hpc-ops", version=__version__)
+
+    async def checked(request: AskRequest) -> AskRequest:
+        """Reject a request that names a cluster the server does not serve.
+
+        This runs as a dependency, before the endpoint starts streaming, so the
+        client gets a plain 422 rather than an error event.
+        """
+        if request.clusters is not None:
+            known = {cluster["name"] for cluster in await cache.get()}
+            unknown = [name for name in request.clusters if name not in known]
+            if unknown:
+                raise HTTPException(422, f"unknown clusters: {', '.join(unknown)}")
+        return request
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -74,8 +134,15 @@ def create_app(config: AskConfig, *, model_factory: ModelFactory | None = None) 
             "clusterName": settings.cluster_name,
         }
 
+    @app.get("/api/clusters")
+    async def clusters() -> dict[str, Any]:
+        """List the clusters the server serves, as list_clusters reports them."""
+        return {"clusters": await cache.get()}
+
     @app.post("/api/ask", response_class=EventSourceResponse)
-    async def ask_endpoint(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
+    async def ask_endpoint(
+        request: Annotated[AskRequest, Depends(checked)],
+    ) -> AsyncIterator[ServerSentEvent]:
         """Answer one question, streaming tool calls as they finish."""
         async for event in _run_events(request, config, make_model):
             yield event
@@ -112,6 +179,7 @@ async def _run_events(
                 mode=request.mode,
                 on_tool_call=on_tool_call,
                 run_id=run_id,
+                clusters=request.clusters,
             )
             data = {
                 "runId": outcome.run_id,
@@ -139,6 +207,7 @@ async def _run_events(
             "mode": request.mode,
             "model": config.settings.model,
             "backend": config.settings.backend,
+            "clusters": request.clusters,
         },
     )
     task = asyncio.create_task(work())

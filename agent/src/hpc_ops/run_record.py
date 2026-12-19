@@ -57,6 +57,9 @@ class RunSettings:
     # The --cluster-name given for the kube backend. None means the server used
     # the kubeconfig context name, or the backend is fake.
     cluster_name: str | None = None
+    # The clusters a run was scoped to, in the order given; None means every
+    # cluster the server serves.
+    clusters: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +130,7 @@ def build_record(
             "backend": settings.backend,
             "scenario": settings.scenario,
             "clusterName": settings.cluster_name,
+            "clusters": None if settings.clusters is None else list(settings.clusters),
             "maxTurns": settings.max_turns,
         },
         "question": question,

@@ -27,6 +27,9 @@ DEFAULT_SCENARIO = "default"
 DEFAULT_RECORD = Path("runs/runs.jsonl")
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
+# The backend a run records when the server reads a clusters file: each cluster
+# in the file names its own backend.
+CLUSTERS_FILE_BACKEND = "clusters-file"
 
 
 def positive_int(value: str) -> int:
@@ -54,6 +57,13 @@ def build_parser() -> argparse.ArgumentParser:
         default="single",
         help="single: one agent with every tool; multi: an orchestrator and two sub-agents",
     )
+    ask.add_argument(
+        "--cluster",
+        action="append",
+        dest="scope",
+        metavar="NAME",
+        help="scope the run to this cluster; repeat for several (default: every cluster)",
+    )
 
     serve = commands.add_parser(
         "serve", help="serve the HTTP API that streams answers over server-sent events"
@@ -76,10 +86,16 @@ def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
         help=f"path to the hpc-ops MCP server binary (default: ${SERVER_ENV})",
     )
     parser.add_argument(
+        "--clusters",
+        type=Path,
+        metavar="FILE",
+        help="YAML file listing the clusters the server serves; replaces the "
+        "single-cluster flags --backend, --scenario and the kube flags",
+    )
+    parser.add_argument(
         "--backend",
         choices=["fake", "kube"],
-        default="fake",
-        help="fake: an embedded scenario; kube: the cluster in the kubeconfig",
+        help="fake: an embedded scenario; kube: the cluster in the kubeconfig (default: fake)",
     )
     parser.add_argument(
         "--scenario",
@@ -159,17 +175,23 @@ def ask_config(args: argparse.Namespace) -> AskConfig:
 
     Raises ValueError when a flag belongs to the other backend.
     """
+    flags = server_args(args)
+    if args.clusters is not None:
+        backend, scenario = CLUSTERS_FILE_BACKEND, None
+    else:
+        backend = args.backend or "fake"
+        scenario = (args.scenario or DEFAULT_SCENARIO) if backend == "fake" else None
     settings = RunSettings(
         model=args.model,
         effort=args.effort,
         max_turns=args.max_turns,
-        backend=args.backend,
-        scenario=(args.scenario or DEFAULT_SCENARIO) if args.backend == "fake" else None,
+        backend=backend,
+        scenario=scenario,
         cluster_name=args.cluster_name,
     )
     return AskConfig(
         server=args.server,
-        server_args=tuple(server_args(args)),
+        server_args=tuple(flags),
         settings=settings,
         record=None if args.no_record else args.record,
     )
@@ -178,10 +200,27 @@ def ask_config(args: argparse.Namespace) -> AskConfig:
 def server_args(args: argparse.Namespace) -> list[str]:
     """Return the MCP server's command-line flags for the chosen backend.
 
-    Raises ValueError when a flag belongs to the other backend, so a run never
-    silently ignores a setting the user gave.
+    Raises ValueError when a flag belongs to the other backend, or is combined
+    with --clusters, so a run never silently ignores a setting the user gave.
     """
-    if args.backend == "fake":
+    if args.clusters is not None:
+        single = {
+            "--backend": args.backend,
+            "--scenario": args.scenario,
+            "--kubeconfig": args.kubeconfig,
+            "--cluster-name": args.cluster_name,
+            "--pool-label": args.pool_label,
+        }
+        given = [flag for flag, value in single.items() if value is not None]
+        if given:
+            raise ValueError(
+                f"{', '.join(given)} cannot be combined with --clusters; "
+                "set it in the clusters file"
+            )
+        if not args.clusters.is_file():
+            raise ValueError(f"clusters file not found: {args.clusters}")
+        return ["-clusters", str(args.clusters)]
+    if args.backend in (None, "fake"):
         kube_flags = {
             "--kubeconfig": args.kubeconfig,
             "--cluster-name": args.cluster_name,
@@ -207,7 +246,14 @@ def server_args(args: argparse.Namespace) -> list[str]:
 async def _ask(args: argparse.Namespace, config: AskConfig) -> int:
     model = AnthropicModel(args.model, effort=args.effort)
     printer = _print_agent_tool_call if args.mode == "multi" else _print_tool_call
-    outcome = await ask(args.question, config, model=model, mode=args.mode, on_tool_call=printer)
+    outcome = await ask(
+        args.question,
+        config,
+        model=model,
+        mode=args.mode,
+        on_tool_call=printer,
+        clusters=args.scope,
+    )
     result, usage = outcome.result, outcome.usage
 
     if result.answer:
