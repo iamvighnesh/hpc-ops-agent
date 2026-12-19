@@ -81,7 +81,17 @@ class McpTools:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        await self._client.__aexit__(exc_type, exc, tb)
+        try:
+            await self._client.__aexit__(exc_type, exc, tb)
+        except BaseExceptionGroup as group:
+            # The client runs the server in nested task groups, which wrap an error
+            # raised inside the async with block in ExceptionGroups. When that error is
+            # the only one, raise it unwrapped, so callers can catch it by type, such as
+            # anthropic.AnthropicError.
+            _, others = group.split(lambda err: err is exc)
+            if exc is not None and others is None:
+                raise exc from None
+            raise
 
     async def list_tools(self) -> list[ToolSpec]:
         """Return every tool the server offers, following pagination."""

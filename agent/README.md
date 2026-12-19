@@ -33,6 +33,26 @@ uv run hpc-ops ask --mode multi "Why is rl-sweep-1 still pending?"
 
 Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--record`, turn off with `--no-record`). A record holds the settings, mode, outcome, answer, token usage, and every model turn and tool call. In multi mode it also lists each sub-agent run with its question, answer, usage and messages, and the top-level usage is the total for all agents. The `runs/` folder is not committed.
 
+## HTTP API
+
+`hpc-ops serve` runs the same agent behind an HTTP API for the web UI. It takes the same flags as `ask`, plus `--host` (default `127.0.0.1`) and `--port` (default `8000`). Every request uses the settings the server was started with; a request chooses only its question and mode.
+
+```bash
+uv run hpc-ops serve
+curl -N http://127.0.0.1:8000/api/ask -H 'content-type: application/json' -d '{"question": "Why is rl-sweep-1 still pending?"}'
+```
+
+`GET /api/health` reports the version, model, effort and backend. `POST /api/ask` takes `{"question": "...", "mode": "single"}` (questions of 1 to 4,000 characters; mode `single` or `multi`) and streams server-sent events:
+
+| Event | When | Data |
+| --- | --- | --- |
+| `run` | First | `runId`, `mode`, `model`, `backend` |
+| `tool` | After each tool call | `agent`, `name`, `arguments`, `isError` |
+| `answer` | Last, on success | `runId`, `outcome`, `answer`, `turns`, `usage`, `recorded` |
+| `error` | Last, on failure | `message` |
+
+Runs are recorded exactly as with `ask`. Closing the connection cancels the run and stops its MCP server process. The API has no authentication yet, so it listens on localhost only by default.
+
 ## Tracing
 
 Runs are traced with OpenTelemetry when an OTLP endpoint is set; otherwise nothing is exported. Each run is one trace: an `invoke_agent hpc-ops` span, a `chat <model>` span per model call with token usage, and an `execute_tool <name>` span per tool call, named after the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai). In multi mode, the run span is `invoke_agent orchestrator`, and each sub-agent adds its own `invoke_agent <name>` span under the orchestrator's `execute_tool ask_<name>` span. Prompts and answers are not put on spans; the agent span's `gen_ai.conversation.id` is the run record's `runId`. Under each `chat` span, the `anthropic` SDK adds its own `anthropic.messages.create` span with retries and HTTP status but no content. The agent turns off the SDK's trace propagation, so no trace ids are sent to the Anthropic API.

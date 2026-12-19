@@ -2,10 +2,14 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Literal, Protocol
 
 from hpc_ops.mcp_tools import ToolSpec
 from hpc_ops.messages import AssistantMessage, Message
+
+# Effort levels a run can ask for. Providers map them to their own setting; the
+# Anthropic client passes them through as output_config.effort.
+type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 class ModelClient(Protocol):
