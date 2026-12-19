@@ -1,0 +1,43 @@
+# HPCOps web UI
+
+A React and TypeScript app for the hpc-ops agent. This first version shows the fleet: a card per cluster and the items the read-only sweep found, from `GET /api/fleet`. Asking questions, scoping them to clusters, past chats and settings come in later PRs, following the mocks.
+
+## Run it
+
+Start the API with the example five-cluster fleet, then the UI:
+
+```bash
+cd agent
+uv run hpc-ops serve --clusters ../mcp-server/fleet.example.yaml
+```
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open <http://localhost:5173>. The dev server forwards `/api` to `http://127.0.0.1:8000`; set `HPC_OPS_API` to point it elsewhere. The page polls the fleet once a minute and shows skeleton cards until the first sweep has finished.
+
+## Checks
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+Tests run in Vitest with jsdom and Testing Library. `src/test/fleet.json` is a real `/api/fleet` response from the example fleet at agent 0.11.0.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `src/api.ts` | API types and `fetchFleet`, which maps 404 (sweep off) and 503 (first sweep running) to states |
+| `src/useFleet.ts` | Loads the fleet, retries after `Retry-After`, polls, and keeps the last good sweep if a poll fails |
+| `src/format.ts` | Greeting, fleet summary line and number formatting |
+| `src/route.ts`, `src/theme.ts` | Hash routes for Home, Chats and Settings; light and dark theme kept in `localStorage` |
+| `src/components/` | Header with the gliding nav pill, fleet cards, attention list, simulated-data banner |
+| `src/styles/` | Design tokens from the mocks and shared motion classes |
+
+Styling is plain CSS: tokens in `src/styles/tokens.css` and a CSS module per component. Motion respects `prefers-reduced-motion`.

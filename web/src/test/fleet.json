@@ -1,0 +1,160 @@
+{
+  "asOf": "2026-12-19T13:40:00Z",
+  "durationMs": 29,
+  "clusters": [
+    {
+      "name": "train-uksouth",
+      "backend": "fake",
+      "simulated": true,
+      "health": "attention",
+      "pendingWorkloads": 4,
+      "gpusAllocated": 64,
+      "gpusTotal": 80,
+      "dataAsOf": "2026-12-15T09:00:00Z",
+      "notCovered": [],
+      "failed": []
+    },
+    {
+      "name": "research-eastus",
+      "backend": "fake",
+      "simulated": true,
+      "health": "attention",
+      "pendingWorkloads": 3,
+      "gpusAllocated": 64,
+      "gpusTotal": 64,
+      "dataAsOf": "2026-12-15T09:00:00Z",
+      "notCovered": [],
+      "failed": []
+    },
+    {
+      "name": "batch-northeurope",
+      "backend": "fake",
+      "simulated": true,
+      "health": "warning",
+      "pendingWorkloads": 1,
+      "gpusAllocated": 40,
+      "gpusTotal": 64,
+      "dataAsOf": "2026-12-15T09:00:00Z",
+      "notCovered": [],
+      "failed": []
+    },
+    {
+      "name": "infer-westeurope",
+      "backend": "fake",
+      "simulated": true,
+      "health": "warning",
+      "pendingWorkloads": 0,
+      "gpusAllocated": 28,
+      "gpusTotal": 32,
+      "dataAsOf": "2026-12-15T09:00:00Z",
+      "notCovered": [],
+      "failed": []
+    },
+    {
+      "name": "dev-uksouth",
+      "backend": "fake",
+      "simulated": true,
+      "health": "ok",
+      "pendingWorkloads": 0,
+      "gpusAllocated": 12,
+      "gpusTotal": 16,
+      "dataAsOf": "2026-12-15T09:00:00Z",
+      "notCovered": [],
+      "failed": []
+    }
+  ],
+  "attention": [
+    {
+      "id": "research-eastus:pending:team-research/sweep-a",
+      "cluster": "research-eastus",
+      "severity": "high",
+      "rule": "pending",
+      "title": "sweep-a has been pending for 5 h",
+      "detail": "team-research/sweep-a needs 16 GPUs in ClusterQueue research",
+      "question": "Why is sweep-a still pending on research-eastus?"
+    },
+    {
+      "id": "research-eastus:pending:team-research/sweep-b",
+      "cluster": "research-eastus",
+      "severity": "high",
+      "rule": "pending",
+      "title": "sweep-b has been pending for 2 h 30 min",
+      "detail": "team-research/sweep-b needs 8 GPUs in ClusterQueue research",
+      "question": "Why is sweep-b still pending on research-eastus?"
+    },
+    {
+      "id": "train-uksouth:pending:team-research/rl-sweep-1",
+      "cluster": "train-uksouth",
+      "severity": "high",
+      "rule": "pending",
+      "title": "rl-sweep-1 has been pending for 3 h",
+      "detail": "team-research/rl-sweep-1 needs 16 GPUs in ClusterQueue gpu-training",
+      "question": "Why is rl-sweep-1 still pending on train-uksouth?"
+    },
+    {
+      "id": "batch-northeurope:not-ready:gpu-spot",
+      "cluster": "batch-northeurope",
+      "severity": "medium",
+      "rule": "not-ready",
+      "title": "2 NotReady nodes in gpu-spot",
+      "detail": "gpu-spot-7, gpu-spot-8 (KubeletNotReady, NodeStatusUnknown)",
+      "question": "Why is gpu-spot-7 NotReady on batch-northeurope, and what does it block?"
+    },
+    {
+      "id": "batch-northeurope:spot-risk:gpu-spot",
+      "cluster": "batch-northeurope",
+      "severity": "medium",
+      "rule": "spot-risk",
+      "title": "High spot eviction risk on gpu-spot",
+      "detail": "4 evictions across 8 nodes in the last 24 hours",
+      "question": "How exposed are the jobs on gpu-spot in batch-northeurope to spot evictions?"
+    },
+    {
+      "id": "infer-westeurope:underutilized:team-search/embed-batch",
+      "cluster": "infer-westeurope",
+      "severity": "medium",
+      "rule": "underutilized",
+      "title": "embed-batch averages 22% GPU utilisation",
+      "detail": "8 GPUs in team-search on gpu-ondemand, under 30% over the last 60 minutes (6.24 idle GPU-equivalents)",
+      "question": "Is embed-batch on infer-westeurope wasting GPUs, and what should we do?"
+    },
+    {
+      "id": "infer-westeurope:underutilized:team-search/rerank",
+      "cluster": "infer-westeurope",
+      "severity": "medium",
+      "rule": "underutilized",
+      "title": "rerank averages 18% GPU utilisation",
+      "detail": "4 GPUs in team-search on gpu-ondemand, under 30% over the last 60 minutes (3.28 idle GPU-equivalents)",
+      "question": "Is rerank on infer-westeurope wasting GPUs, and what should we do?"
+    },
+    {
+      "id": "train-uksouth:not-ready:gpu-spot",
+      "cluster": "train-uksouth",
+      "severity": "medium",
+      "rule": "not-ready",
+      "title": "1 NotReady node in gpu-spot",
+      "detail": "gpu-spot-6 (NodeStatusUnknown)",
+      "question": "Why is gpu-spot-6 NotReady on train-uksouth, and what does it block?"
+    },
+    {
+      "id": "train-uksouth:spot-risk:gpu-spot",
+      "cluster": "train-uksouth",
+      "severity": "medium",
+      "rule": "spot-risk",
+      "title": "High spot eviction risk on gpu-spot",
+      "detail": "2 evictions across 6 nodes in the last 24 hours",
+      "question": "How exposed are the jobs on gpu-spot in train-uksouth to spot evictions?"
+    },
+    {
+      "id": "train-uksouth:underutilized:team-ml/eval-e",
+      "cluster": "train-uksouth",
+      "severity": "medium",
+      "rule": "underutilized",
+      "title": "eval-e averages 12% GPU utilisation",
+      "detail": "8 GPUs in team-ml on gpu-spot, under 30% over the last 60 minutes (7.04 idle GPU-equivalents)",
+      "question": "Is eval-e on train-uksouth wasting GPUs, and what should we do?"
+    }
+  ],
+  "intervalSeconds": 300.0,
+  "lastError": null
+}
