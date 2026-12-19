@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from hpc_ops.agent import PLACEMENT_RULES, SYSTEM_PROMPT, TIME_WINDOW_RULES
+from hpc_ops.agent import GPU_TERMS_RULES, PLACEMENT_RULES, SYSTEM_PROMPT, TIME_WINDOW_RULES
 from hpc_ops.mcp_tools import ToolOutput, ToolSpec
 from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
 from hpc_ops.model import FakeModel
@@ -205,3 +205,8 @@ def test_prompts_that_discuss_pending_workloads_carry_the_placement_rules() -> N
     assert PLACEMENT_RULES in SYSTEM_PROMPT
     assert PLACEMENT_RULES in ORCHESTRATOR_PROMPT
     assert PLACEMENT_RULES in WORKLOAD_AND_COST.system
+
+
+def test_every_prompt_carries_the_gpu_terms_rules() -> None:
+    for prompt in (SYSTEM_PROMPT, ORCHESTRATOR_PROMPT, *(agent.system for agent in SUBAGENTS)):
+        assert prompt.count(GPU_TERMS_RULES) == 1

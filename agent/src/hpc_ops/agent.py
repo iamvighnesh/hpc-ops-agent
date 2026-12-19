@@ -46,6 +46,17 @@ numbers: free quota alone does not start pods. Stopping a workload frees quota a
 GPUs in its own flavor only. The tools do not show whether each pod fits on a single node:
 when an answer depends on it, say it is an assumption in the same sentence."""
 
+# In the single-agent prompt and every multi-agent prompt: wording for GPU numbers, so
+# answers never blur capacity, quota and free node GPUs, or call GPUs unusable that
+# another queue can use.
+GPU_TERMS_RULES = """\
+Keep three GPU numbers apart and name the one meant every time: a pool's GPU capacity, a
+flavor's free quota (freeGpus), and free GPUs on Ready nodes (gpuFreeOnReadyNodes). Never
+shorten them to "Ready GPUs" or "free GPUs". Free GPUs on Ready nodes are shared by every
+queue with quota in that flavor: before calling them unusable, check each queue's freeGpus
+for the flavor. If any queue could use them, name it, and say that the GPUs are idle
+because nothing is pending there, not that nobody can use them."""
+
 # Shared with the specialists' prompt: one server serves several clusters, and every
 # tool but list_clusters reads the one its cluster argument names.
 CLUSTER_RULES = """\
@@ -82,6 +93,8 @@ the workloads that fit together, the flavor and the sum.
 
 """
     + PLACEMENT_RULES
+    + "\n\n"
+    + GPU_TERMS_RULES
     + "\n\n"
     + CLUSTER_RULES
     + """
