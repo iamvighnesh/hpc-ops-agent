@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -223,3 +224,46 @@ def test_ask_scoped_to_one_cluster_sees_only_that_cluster(
     listed = json.loads(results.results[0].output.text)["clusters"]
     assert [cluster["name"] for cluster in listed] == ["lab-west"]
     assert json.loads(record.read_text(encoding="utf-8"))["settings"]["clusters"] == ["lab-west"]
+
+
+def test_fleet_is_404_when_the_sweep_is_off(tmp_path: Path) -> None:
+    client = TestClient(create_app(_config(tmp_path / "unused", None)))
+
+    assert client.get("/api/fleet").status_code == 404
+
+
+def test_fleet_serves_the_sweep_snapshot(server_binary: Path, clusters_file: Path) -> None:
+    app = create_app(_fleet_config(server_binary, clusters_file), sweep_interval=3600)
+
+    with TestClient(app) as client:  # the context runs the lifespan, which starts the sweep
+        for _ in range(100):
+            response = client.get("/api/fleet")
+            if response.status_code != 503:
+                break
+            time.sleep(0.1)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    fleet = response.json()
+    assert [card["name"] for card in fleet["clusters"]] == ["scenario-default", "lab-west"]
+    assert {card["health"] for card in fleet["clusters"]} == {"attention"}
+    assert len(fleet["attention"]) == 8
+    assert fleet["attention"][0]["severity"] == "high"
+    assert fleet["intervalSeconds"] == 3600
+    assert fleet["lastError"] is None
+
+
+def test_fleet_is_503_with_the_error_until_a_sweep_succeeds(
+    server_binary: Path, tmp_path: Path
+) -> None:
+    app = create_app(_fleet_config(server_binary, tmp_path / "missing.yaml"), sweep_interval=3600)
+
+    with TestClient(app) as client:
+        for _ in range(100):
+            response = client.get("/api/fleet")
+            if "last error" in response.json()["detail"]:
+                break
+            time.sleep(0.1)
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"

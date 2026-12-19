@@ -55,10 +55,22 @@ uv run hpc-ops ask "Where are we wasting GPU money?" \
 | Method and path | What it does |
 | --- | --- |
 | `GET /api/health` | Reports the version and the settings the API runs with |
+| `GET /api/fleet` | Returns the latest read-only sweep: a card per cluster (health, pending workloads, GPUs) and the attention items |
 | `GET /api/clusters` | Lists the clusters the server serves, as `list_clusters` reports them; 503 if the server cannot start |
 | `POST /api/ask` | Takes `{"question", "mode", "clusters"}` and streams `run`, `tool`, `answer` or `error` as server-sent events |
 
 `clusters` is optional. An unknown or repeated cluster name is rejected with 422 before the stream starts.
+
+`hpc-ops serve` sweeps every cluster at start and then every 5 minutes (`--sweep-interval SECONDS`, or `--no-sweep` to turn it off). The sweep calls four read-only tools and applies fixed rules, with no model calls ([ADR 0003](docs/adr/0003-multi-cluster-and-sweep.md)):
+
+| Rule | Severity |
+| --- | --- |
+| A pending workload has waited 2 hours or more | High |
+| An admitted workload is under 30% GPU utilisation | Medium |
+| A spot pool's eviction risk band is high | Medium |
+| A node pool has NotReady nodes | Medium |
+
+Each item carries a suggested question for `POST /api/ask`, scoped to its cluster. A card's health is the worst item's severity, or `unknown` when a tool fails; tools the backend does not offer yet, such as cost on kube, are listed in `notCovered` instead. `GET /api/fleet` returns 503 with `Retry-After` until the first sweep ends.
 
 ```bash
 cd agent
