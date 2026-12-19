@@ -20,6 +20,7 @@ from hpc_ops.subagents import (
 )
 
 ALL_TOOLS = (
+    "list_clusters",
     "get_cluster_summary",
     "get_nodepool_status",
     "get_spot_eviction_risk",
@@ -47,9 +48,11 @@ def tool_turn(*calls: ToolCall) -> AssistantMessage:
     return AssistantMessage(text="", tool_calls=calls, stop="tool_use", usage=Usage(10, 1))
 
 
-def test_each_mcp_tool_belongs_to_exactly_one_subagent() -> None:
-    owned = [name for agent in SUBAGENTS for name in agent.tools]
-    assert sorted(owned) == sorted(ALL_TOOLS)
+def test_each_cluster_tool_belongs_to_exactly_one_subagent() -> None:
+    # list_clusters is the exception: both specialists need the cluster names.
+    owned = [name for agent in SUBAGENTS for name in agent.tools if name != "list_clusters"]
+    assert sorted(owned) == sorted(name for name in ALL_TOOLS if name != "list_clusters")
+    assert all("list_clusters" in agent.tools for agent in SUBAGENTS)
     assert "get_gpu_utilization" in WORKLOAD_AND_COST.tools
 
 

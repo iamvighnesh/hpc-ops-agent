@@ -25,7 +25,7 @@ uv run hpc-ops ask "Why is rl-sweep-1 still pending?"
 
 Tool calls and token usage are printed to stderr and the answer to stdout. The cluster data comes from the simulated `default` scenario; choose another with `--scenario`.
 
-By default one agent with all six tools answers. With `--mode multi`, an orchestrator with no tools of its own delegates to two sub-agents and writes the answer from their reports: `cluster-health` (cluster summary, node pools, spot eviction risk) and `workload-and-cost` (job queue, GPU utilisation, cost). Each sub-agent gets its own `--max-turns` budget, and stderr names the agent that made each tool call.
+By default one agent with all seven tools answers. Its prompt tells it to call `list_clusters` first and to name the cluster next to every figure. With `--mode multi`, an orchestrator with no tools of its own delegates to two sub-agents and writes the answer from their reports: `cluster-health` (cluster summary, node pools, spot eviction risk) and `workload-and-cost` (job queue, GPU utilisation, cost). Both also get `list_clusters`. Each sub-agent gets its own `--max-turns` budget, and stderr names the agent that made each tool call.
 
 ```bash
 uv run hpc-ops ask --mode multi "Why is rl-sweep-1 still pending?"

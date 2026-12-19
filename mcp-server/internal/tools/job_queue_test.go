@@ -13,7 +13,7 @@ import (
 
 func TestGetJobQueue(t *testing.T) {
 	session := connect(t, defaultBackend(t))
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_job_queue"})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_job_queue", Arguments: withCluster(nil)})
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}
@@ -112,7 +112,7 @@ func (noFlavorsBackend) ResourceFlavors(context.Context) ([]backend.ResourceFlav
 
 func TestGetJobQueueUnknownResourceFlavorHasNoNodeFacts(t *testing.T) {
 	session := connect(t, noFlavorsBackend{defaultBackend(t)})
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_job_queue"})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_job_queue", Arguments: withCluster(nil)})
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestGetJobQueueFilter(t *testing.T) {
 			session := connect(t, defaultBackend(t))
 			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
 				Name:      "get_job_queue",
-				Arguments: map[string]any{"clusterQueue": tc.queue},
+				Arguments: withCluster(map[string]any{"clusterQueue": tc.queue}),
 			})
 			if err != nil {
 				t.Fatalf("CallTool: %v", err)
@@ -165,7 +165,7 @@ func TestGetJobQueueFilter(t *testing.T) {
 
 func TestGetJobQueueBackendError(t *testing.T) {
 	session := connect(t, failingBackend{})
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_job_queue"})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_job_queue", Arguments: withCluster(nil)})
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}

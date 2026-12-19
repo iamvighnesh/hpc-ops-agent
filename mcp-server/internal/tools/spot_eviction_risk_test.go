@@ -28,7 +28,7 @@ func TestGetSpotEvictionRisk(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			session := connect(t, defaultBackend(t))
-			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_spot_eviction_risk", Arguments: tc.args})
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_spot_eviction_risk", Arguments: withCluster(tc.args)})
 			if err != nil {
 				t.Fatalf("CallTool: %v", err)
 			}
@@ -56,7 +56,7 @@ func TestGetSpotEvictionRisk(t *testing.T) {
 
 func TestGetSpotEvictionRiskBackendError(t *testing.T) {
 	session := connect(t, failingBackend{})
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_spot_eviction_risk"})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_spot_eviction_risk", Arguments: withCluster(nil)})
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}

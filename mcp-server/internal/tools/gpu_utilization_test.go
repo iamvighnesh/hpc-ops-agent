@@ -13,7 +13,7 @@ import (
 // finetune-c 71, finetune-d 64, eval-e 12, serve-llm 35 (percent).
 func TestGetGPUUtilization(t *testing.T) {
 	session := connect(t, defaultBackend(t))
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_gpu_utilization"})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_gpu_utilization", Arguments: withCluster(nil)})
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestGetGPUUtilizationFilter(t *testing.T) {
 			session := connect(t, defaultBackend(t))
 			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
 				Name:      "get_gpu_utilization",
-				Arguments: map[string]any{"namespace": tc.namespace},
+				Arguments: withCluster(map[string]any{"namespace": tc.namespace}),
 			})
 			if err != nil {
 				t.Fatalf("CallTool: %v", err)
@@ -80,7 +80,7 @@ func TestGetGPUUtilizationFilter(t *testing.T) {
 
 func TestGetGPUUtilizationBackendError(t *testing.T) {
 	session := connect(t, failingBackend{})
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_gpu_utilization"})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_gpu_utilization", Arguments: withCluster(nil)})
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}

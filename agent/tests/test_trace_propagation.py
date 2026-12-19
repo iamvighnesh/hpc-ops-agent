@@ -13,6 +13,9 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from hpc_ops.mcp_tools import McpTools
 
+# The one cluster the server serves when started with -backend fake -scenario default.
+CLUSTER = {"cluster": "scenario-default"}
+
 
 class _Collector(HTTPServer):
     """An OTLP/HTTP endpoint that keeps every trace export it receives."""
@@ -60,7 +63,7 @@ async def test_server_span_is_a_child_of_the_mcp_client_span(
     tracer = trace.get_tracer("test")
     with tracer.start_as_current_span("execute_tool get_job_queue"):
         async with McpTools(str(server_binary)) as tools:
-            output = await tools.call("get_job_queue", {})
+            output = await tools.call("get_job_queue", CLUSTER)
     assert not output.is_error
 
     # The mcp client SDK starts this span and injects its context into _meta.

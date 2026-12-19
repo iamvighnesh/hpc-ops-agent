@@ -8,15 +8,15 @@ import (
 	kueueclient "sigs.k8s.io/kueue/client-go/clientset/versioned"
 )
 
-// NewFromKubeconfig returns a Backend for the current context of a
-// kubeconfig. An empty path follows kubectl's rules: $KUBECONFIG, then
-// ~/.kube/config, then the in-cluster service account. When
-// opts.ClusterName is empty, the context name is used, for example
-// kind-hpc-ops.
-func NewFromKubeconfig(path string, opts Options) (*Backend, error) {
+// NewFromKubeconfig returns a Backend for a context of a kubeconfig; an
+// empty contextName uses the current context. An empty path follows
+// kubectl's rules: $KUBECONFIG, then ~/.kube/config, then the in-cluster
+// service account. When opts.ClusterName is empty, the context name is
+// used, for example kind-hpc-ops.
+func NewFromKubeconfig(path, contextName string, opts Options) (*Backend, error) {
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	rules.ExplicitPath = path
-	config := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{})
+	config := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: contextName})
 
 	rest, err := config.ClientConfig()
 	if err != nil {
@@ -24,7 +24,9 @@ func NewFromKubeconfig(path string, opts Options) (*Backend, error) {
 	}
 	if opts.ClusterName == "" {
 		// In-cluster config has no kubeconfig, so no context name.
-		if raw, err := config.RawConfig(); err == nil {
+		if contextName != "" {
+			opts.ClusterName = contextName
+		} else if raw, err := config.RawConfig(); err == nil {
 			opts.ClusterName = raw.CurrentContext
 		}
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/kube"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 )
 
@@ -21,7 +22,7 @@ import (
 // `make up` sets to kind-hpc-ops.
 func newBackend(t *testing.T) *kube.Backend {
 	t.Helper()
-	b, err := kube.NewFromKubeconfig("", kube.Options{})
+	b, err := kube.NewFromKubeconfig("", "", kube.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,11 @@ func jobQueue(t *testing.T, b backend.Backend) tools.JobQueueOutput {
 	t.Helper()
 	ctx := context.Background()
 	server := mcp.NewServer(&mcp.Implementation{Name: "e2e", Version: "e2e"}, nil)
-	tools.Register(server, b)
+	reg, err := clusters.NewRegistry(clusters.Cluster{Info: clusters.Info{Name: "kind-hpc-ops", Source: "kube"}, Backend: b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools.Register(server, reg)
 	serverT, clientT := mcp.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, serverT, nil); err != nil {
 		t.Fatal(err)
@@ -80,7 +85,7 @@ func jobQueue(t *testing.T, b backend.Backend) tools.JobQueueOutput {
 	}
 	defer session.Close()
 
-	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_job_queue", Arguments: map[string]any{}})
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_job_queue", Arguments: map[string]any{"cluster": "kind-hpc-ops"}})
 	if err != nil {
 		t.Fatal(err)
 	}

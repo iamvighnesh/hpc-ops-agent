@@ -80,6 +80,12 @@ func New(client kubernetes.Interface, kueue kueueclient.Interface, opts Options)
 	return &Backend{client: client, kueue: kueue, opts: opts}
 }
 
+// ClusterName returns the name ClusterSummary reports: opts.ClusterName, or
+// the kubeconfig context name when that was empty.
+func (b *Backend) ClusterName() string {
+	return b.opts.ClusterName
+}
+
 // Now implements backend.Backend.
 func (b *Backend) Now() time.Time {
 	return b.opts.Now().UTC()

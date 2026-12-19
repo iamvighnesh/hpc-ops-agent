@@ -8,6 +8,9 @@ from hpc_ops.cli import main
 from hpc_ops.messages import AssistantMessage, ToolCall, Usage
 from hpc_ops.model import FakeModel
 
+# The one cluster the server serves when started with -backend fake -scenario default.
+CLUSTER = {"cluster": "scenario-default"}
+
 
 def test_version_flag_prints_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
@@ -101,7 +104,7 @@ def test_ask_prints_the_answer_and_records_the_run(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    call = ToolCall("call_1", "get_job_queue", {})
+    call = ToolCall("call_1", "get_job_queue", CLUSTER)
     replies = [
         AssistantMessage("", (call,), "tool_use", Usage(100, 20)),
         AssistantMessage("rl-sweep-1 waits on quota.", usage=Usage(200, 40)),
@@ -114,14 +117,14 @@ def test_ask_prints_the_answer_and_records_the_run(
     out, err = capsys.readouterr()
     assert code == 0
     assert out == "rl-sweep-1 waits on quota.\n"
-    assert "-> get_job_queue {} [ok]" in err
+    assert '-> get_job_queue {"cluster": "scenario-default"} [ok]' in err
     record = json.loads(record_path.read_text(encoding="utf-8"))
     assert record["outcome"] == "answered"
     assert record["usage"]["inputTokens"] == 300
     assert record["settings"]["effort"] == "high"
     assert record["settings"]["backend"] == "fake"
     assert record["settings"]["scenario"] == "default"
-    assert record["agentVersion"] == "0.8.0"
+    assert record["agentVersion"] == "0.9.0"
     assert len(record["promptSha256"]) == 64
 
 
@@ -134,7 +137,7 @@ def test_ask_in_multi_mode_delegates_to_a_subagent_and_records_it(
     delegate = ToolCall(
         "call_1", "ask_workload_and_cost", {"question": "Why is rl-sweep-1 pending?"}
     )
-    queue = ToolCall("call_2", "get_job_queue", {})
+    queue = ToolCall("call_2", "get_job_queue", CLUSTER)
     replies = [
         AssistantMessage("", (delegate,), "tool_use", Usage(100, 20)),
         AssistantMessage("", (queue,), "tool_use", Usage(50, 10)),
@@ -160,7 +163,7 @@ def test_ask_in_multi_mode_delegates_to_a_subagent_and_records_it(
     out, err = capsys.readouterr()
     assert code == 0
     assert out == "rl-sweep-1 waits on quota.\n"
-    assert "-> [workload-and-cost] get_job_queue {} [ok]" in err
+    assert '-> [workload-and-cost] get_job_queue {"cluster": "scenario-default"} [ok]' in err
     assert "-> [orchestrator] ask_workload_and_cost" in err
     record = json.loads(record_path.read_text(encoding="utf-8"))
     assert record["mode"] == "multi"
