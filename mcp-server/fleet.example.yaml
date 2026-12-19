@@ -1,0 +1,30 @@
+# A simulated five-cluster fleet for the web UI and the fleet sweep. Every
+# cluster serves an embedded scenario, so no credentials are needed:
+#   hpc-ops serve --clusters ../mcp-server/fleet.example.yaml
+# Providers and regions are labels only; the data is illustrative.
+clusters:
+  - name: train-uksouth
+    backend: fake
+    scenario: default
+    provider: azure
+    region: uksouth
+  - name: research-eastus
+    backend: fake
+    scenario: backlog
+    provider: azure
+    region: eastus
+  - name: batch-northeurope
+    backend: fake
+    scenario: spot-storm
+    provider: azure
+    region: northeurope
+  - name: infer-westeurope
+    backend: fake
+    scenario: inference
+    provider: azure
+    region: westeurope
+  - name: dev-uksouth
+    backend: fake
+    scenario: quiet
+    provider: azure
+    region: uksouth

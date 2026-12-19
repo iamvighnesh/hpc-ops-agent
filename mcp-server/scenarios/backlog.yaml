@@ -1,0 +1,113 @@
+# Backlog scenario: a full research cluster with jobs waiting hours behind two pretraining runs.
+# All values are illustrative test data, not measurements.
+name: backlog
+description: A full on-demand research cluster with a StrictFIFO queue and a long pending backlog.
+asOf: 2026-12-15T09:00:00Z
+nodePools:
+  - name: system
+    instanceType: Standard_D4s_v5
+    spot: false
+    nodes: 2
+    readyNodes: 2
+    gpuCapacity: 0
+    gpuAllocated: 0
+  - name: gpu-ondemand
+    instanceType: Standard_ND96isr_H100_v5
+    spot: false
+    nodes: 8
+    readyNodes: 8
+    gpuCapacity: 64
+    gpuAllocated: 64
+cluster:
+  name: backlog
+  kubernetesVersion: v1.33.1
+  nodeCount: 10
+  pools:
+    - name: system
+      nodeCount: 2
+      gpus: 0
+      spot: false
+    - name: gpu-ondemand
+      nodeCount: 8
+      gpus: 64
+      spot: false
+spotEvictions: []
+clusterQueues:
+  - name: research
+    gpuQuota: 64
+    queueingStrategy: StrictFIFO
+    withinQueuePreemption: Never
+    flavors:
+      - {name: ondemand, gpuQuota: 64}
+resourceFlavors:
+  - name: ondemand
+    nodeLabels: {karpenter.sh/capacity-type: on-demand}
+    nodePools: [gpu-ondemand]
+workloads:
+  - name: pretrain-x
+    workloadName: job-pretrain-x-0b7a3
+    namespace: team-research
+    localQueue: research
+    clusterQueue: research
+    priority: 100
+    gpus: 32
+    status: admitted
+    flavor: ondemand
+    createdAt: 2026-12-14T08:00:00Z
+    admittedAt: 2026-12-14T08:01:00Z
+  - name: pretrain-y
+    workloadName: job-pretrain-y-c44e1
+    namespace: team-research
+    localQueue: research
+    clusterQueue: research
+    priority: 100
+    gpus: 32
+    status: admitted
+    flavor: ondemand
+    createdAt: 2026-12-14T18:00:00Z
+    admittedAt: 2026-12-14T18:01:00Z
+  - name: sweep-a
+    workloadName: job-sweep-a-19d6f
+    namespace: team-research
+    localQueue: research
+    clusterQueue: research
+    priority: 100
+    gpus: 16
+    status: pending
+    createdAt: 2026-12-15T04:00:00Z
+  - name: sweep-b
+    workloadName: job-sweep-b-7e3a0
+    namespace: team-research
+    localQueue: research
+    clusterQueue: research
+    priority: 50
+    gpus: 8
+    status: pending
+    createdAt: 2026-12-15T06:30:00Z
+  - name: ablation-c
+    workloadName: job-ablation-c-2f8b5
+    namespace: team-ml
+    localQueue: ml
+    clusterQueue: research
+    priority: 50
+    gpus: 8
+    status: pending
+    createdAt: 2026-12-15T08:15:00Z
+costs:
+  - {date: 2026-12-08T00:00:00Z, namespace: team-research, gpuCost: 4608, cpuCost: 384, ramCost: 192, storageCost: 64, networkCost: 8}
+  - {date: 2026-12-08T00:00:00Z, namespace: __idle__, gpuCost: 0, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-09T00:00:00Z, namespace: team-research, gpuCost: 4608, cpuCost: 384, ramCost: 192, storageCost: 64, networkCost: 8}
+  - {date: 2026-12-09T00:00:00Z, namespace: __idle__, gpuCost: 0, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-10T00:00:00Z, namespace: team-research, gpuCost: 4608, cpuCost: 384, ramCost: 192, storageCost: 64, networkCost: 8}
+  - {date: 2026-12-10T00:00:00Z, namespace: __idle__, gpuCost: 0, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-11T00:00:00Z, namespace: team-research, gpuCost: 4608, cpuCost: 384, ramCost: 192, storageCost: 64, networkCost: 8}
+  - {date: 2026-12-11T00:00:00Z, namespace: __idle__, gpuCost: 0, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-12T00:00:00Z, namespace: team-research, gpuCost: 4608, cpuCost: 384, ramCost: 192, storageCost: 64, networkCost: 8}
+  - {date: 2026-12-12T00:00:00Z, namespace: __idle__, gpuCost: 0, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-13T00:00:00Z, namespace: team-research, gpuCost: 4608, cpuCost: 384, ramCost: 192, storageCost: 64, networkCost: 8}
+  - {date: 2026-12-13T00:00:00Z, namespace: __idle__, gpuCost: 0, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-14T00:00:00Z, namespace: team-research, gpuCost: 4608, cpuCost: 384, ramCost: 192, storageCost: 64, networkCost: 8}
+  - {date: 2026-12-14T00:00:00Z, namespace: __idle__, gpuCost: 0, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+gpuUsage:
+  - {namespace: team-research, workload: pretrain-x, pool: gpu-ondemand, gpus: 32, avgUtilPercent: 91, avgMemoryUsedPercent: 86}
+  - {namespace: team-research, workload: pretrain-y, pool: gpu-ondemand, gpus: 32, avgUtilPercent: 86, avgMemoryUsedPercent: 84}

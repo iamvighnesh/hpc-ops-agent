@@ -86,6 +86,16 @@ func (b *Backend) ClusterName() string {
 	return b.opts.ClusterName
 }
 
+// Unavailable implements backend.Partial: spot eviction history, cost and
+// GPU usage are not read yet, and Kueue data needs a Kueue client.
+func (b *Backend) Unavailable() []backend.Data {
+	missing := []backend.Data{backend.DataSpotEvictions, backend.DataCost, backend.DataGPUUsage}
+	if b.kueue == nil {
+		missing = append(missing, backend.DataKueue)
+	}
+	return missing
+}
+
 // Now implements backend.Backend.
 func (b *Backend) Now() time.Time {
 	return b.opts.Now().UTC()

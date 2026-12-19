@@ -217,8 +217,9 @@ def test_ask_scoped_to_one_cluster_sees_only_that_cluster(
     assert events[0] == ("run", events[0][1])
     assert events[0][1]["clusters"] == ["lab-west"]
     tools = [(data["name"], data["isError"]) for name, data in events if name == "tool"]
+    # Calls in one turn run concurrently, so tool events arrive in completion order.
     # scenario-default is served but outside the scope, so the server refuses it.
-    assert tools == [("list_clusters", False), ("get_job_queue", True)]
+    assert sorted(tools) == [("get_job_queue", True), ("list_clusters", False)]
     results = model.requests[1].messages[-1]
     assert isinstance(results, ToolResultsMessage)
     listed = json.loads(results.results[0].output.text)["clusters"]
