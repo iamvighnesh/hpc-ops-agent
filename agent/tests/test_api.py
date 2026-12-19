@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hpc_ops.api import create_app
-from hpc_ops.messages import AssistantMessage, ToolCall, Usage
+from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
 from hpc_ops.model import FakeModel, ModelClient
 from hpc_ops.run_record import RunSettings
 from hpc_ops.service import AskConfig
@@ -23,6 +23,15 @@ def _config(server: Path, record: Path | None) -> AskConfig:
     return AskConfig(
         server=str(server),
         server_args=("-backend", "fake", "-scenario", "default"),
+        settings=SETTINGS,
+        record=record,
+    )
+
+
+def _fleet_config(server: Path, clusters_file: Path, record: Path | None = None) -> AskConfig:
+    return AskConfig(
+        server=str(server),
+        server_args=("-clusters", str(clusters_file)),
         settings=SETTINGS,
         record=record,
     )
@@ -131,9 +140,86 @@ def test_a_missing_server_binary_ends_the_stream_with_an_error_event(tmp_path: P
 
 @pytest.mark.parametrize(
     "body",
-    [{}, {"question": ""}, {"question": "x" * 4001}, {"question": "q", "mode": "both"}],
+    [
+        {},
+        {"question": ""},
+        {"question": "x" * 4001},
+        {"question": "q", "mode": "both"},
+        {"question": "q", "clusters": []},
+        {"question": "q", "clusters": ["Not_A_Name"]},
+        {"question": "q", "clusters": ["lab-west", "lab-west"]},
+    ],
 )
 def test_ask_rejects_invalid_requests(tmp_path: Path, body: dict[str, Any]) -> None:
     client = TestClient(create_app(_config(tmp_path / "unused", None)))
 
     assert client.post("/api/ask", json=body).status_code == 422
+
+
+def test_clusters_lists_what_the_server_serves(server_binary: Path, clusters_file: Path) -> None:
+    client = TestClient(create_app(_fleet_config(server_binary, clusters_file)))
+
+    response = client.get("/api/clusters")
+
+    assert response.status_code == 200
+    names = [cluster["name"] for cluster in response.json()["clusters"]]
+    assert names == ["scenario-default", "lab-west"]
+
+
+def test_clusters_is_unavailable_when_the_server_cannot_start(
+    server_binary: Path, tmp_path: Path
+) -> None:
+    # The server exits at once because the clusters file does not exist.
+    config = _fleet_config(server_binary, tmp_path / "missing.yaml")
+    client = TestClient(create_app(config))
+
+    assert client.get("/api/clusters").status_code == 503
+
+
+def test_ask_rejects_an_unknown_cluster_before_streaming(
+    server_binary: Path, clusters_file: Path
+) -> None:
+    app = create_app(
+        _fleet_config(server_binary, clusters_file), model_factory=lambda: FakeModel([])
+    )
+
+    response = TestClient(app).post("/api/ask", json={"question": "q", "clusters": ["lab-east"]})
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "unknown clusters: lab-east"
+
+
+def test_ask_scoped_to_one_cluster_sees_only_that_cluster(
+    server_binary: Path, clusters_file: Path, tmp_path: Path
+) -> None:
+    replies = [
+        AssistantMessage(
+            "",
+            (
+                ToolCall("call_1", "list_clusters", {}),
+                ToolCall("call_2", "get_job_queue", CLUSTER),
+            ),
+            "tool_use",
+            Usage(100, 20),
+        ),
+        AssistantMessage("Only lab-west is in scope.", usage=Usage(200, 40)),
+    ]
+    model = FakeModel(replies)
+    record = tmp_path / "runs.jsonl"
+    app = create_app(
+        _fleet_config(server_binary, clusters_file, record), model_factory=lambda: model
+    )
+
+    response = TestClient(app).post("/api/ask", json={"question": "Why?", "clusters": ["lab-west"]})
+
+    events = _events(response)
+    assert events[0] == ("run", events[0][1])
+    assert events[0][1]["clusters"] == ["lab-west"]
+    tools = [(data["name"], data["isError"]) for name, data in events if name == "tool"]
+    # scenario-default is served but outside the scope, so the server refuses it.
+    assert tools == [("list_clusters", False), ("get_job_queue", True)]
+    results = model.requests[1].messages[-1]
+    assert isinstance(results, ToolResultsMessage)
+    listed = json.loads(results.results[0].output.text)["clusters"]
+    assert [cluster["name"] for cluster in listed] == ["lab-west"]
+    assert json.loads(record.read_text(encoding="utf-8"))["settings"]["clusters"] == ["lab-west"]

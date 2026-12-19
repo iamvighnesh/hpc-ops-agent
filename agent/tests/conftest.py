@@ -36,6 +36,23 @@ def server_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return binary
 
 
+@pytest.fixture
+def clusters_file(tmp_path: Path) -> Path:
+    """A clusters file with two simulated clusters that serve the same scenario."""
+    path = tmp_path / "clusters.yaml"
+    path.write_text(
+        "clusters:\n"
+        "  - name: scenario-default\n"
+        "    backend: fake\n"
+        "    scenario: default\n"
+        "  - name: lab-west\n"
+        "    backend: fake\n"
+        "    scenario: default\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 @pytest.fixture(autouse=True)
 def _no_otlp_export(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ignore OTLP endpoints exported in the developer's shell.

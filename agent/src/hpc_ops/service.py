@@ -4,9 +4,11 @@ The CLI and the HTTP API both call ask(), so a question asked either way runs th
 same code and produces the same run record.
 """
 
+import json
 import time
 import uuid
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -56,22 +58,31 @@ async def ask(
     mode: Mode = "single",
     on_tool_call: SubAgentObserver | None = None,
     run_id: str | None = None,
+    clusters: Sequence[str] | None = None,
 ) -> AskOutcome:
     """Answer a question and append the run to the record file.
 
     on_tool_call gets the name of the agent that made each call: the agent's own
     name in single mode, the sub-agent's or "orchestrator" in multi mode.
+
+    clusters scopes the run: the server is started with -allow-clusters, so its
+    tools and list_clusters see only those clusters. None means every cluster.
     """
     run_id = run_id or str(uuid.uuid4())
     started_at = datetime.now(UTC)
     start = time.perf_counter()
-    async with McpTools(config.server, config.server_args) as tools:
+    server_args = config.server_args
+    settings = config.settings
+    if clusters is not None:
+        server_args = (*server_args, "-allow-clusters", ",".join(clusters))
+        settings = replace(settings, clusters=tuple(clusters))
+    async with McpTools(config.server, server_args) as tools:
         if mode == "multi":
             multi = await run_multi_agent(
                 question,
                 model=model,
                 tools=tools,
-                max_turns=config.settings.max_turns,
+                max_turns=settings.max_turns,
                 on_tool_call=on_tool_call,
                 run_id=run_id,
             )
@@ -87,7 +98,7 @@ async def ask(
                 question,
                 model=model,
                 tools=tools,
-                max_turns=config.settings.max_turns,
+                max_turns=settings.max_turns,
                 on_tool_call=observe,
                 run_id=run_id,
             )
@@ -100,7 +111,7 @@ async def ask(
         record = build_record(
             question,
             result,
-            config.settings,
+            settings,
             provenance=current_provenance(prompts),
             started_at=started_at,
             duration_seconds=duration,
@@ -110,3 +121,13 @@ async def ask(
         )
         append_record(config.record, record)
     return AskOutcome(run_id=run_id, result=result, usage=usage, record=record)
+
+
+async def list_clusters(config: AskConfig) -> list[dict[str, Any]]:
+    """Return what list_clusters reports: every cluster the server serves."""
+    async with McpTools(config.server, config.server_args) as tools:
+        output = await tools.call("list_clusters", {})
+    if output.is_error:
+        raise RuntimeError(f"list_clusters failed: {output.text}")
+    clusters: list[dict[str, Any]] = json.loads(output.text)["clusters"]
+    return clusters
