@@ -18,6 +18,7 @@ from typing import Any
 from hpc_ops.agent import (
     CLUSTER_RULES,
     DEFAULT_MAX_TURNS,
+    GPU_TERMS_RULES,
     PLACEMENT_RULES,
     TIME_WINDOW_RULES,
     AgentResult,
@@ -45,6 +46,8 @@ Report in Markdown: the direct answer first, then the evidence as a short list o
 Do not give commands or recommendations; the orchestrator decides what to recommend.
 
 """
+    + GPU_TERMS_RULES
+    + "\n\n"
     + CLUSTER_RULES
 )
 
@@ -106,6 +109,8 @@ in free GPUs, add up their GPU requests and give the sum.
 
 """
     + PLACEMENT_RULES
+    + "\n\n"
+    + GPU_TERMS_RULES
     + """
 
 The specialists read several clusters by name. Name the clusters in each question when the
