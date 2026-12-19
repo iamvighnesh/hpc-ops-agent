@@ -20,6 +20,7 @@ from hpc_ops.messages import ToolCall
 from hpc_ops.model import Effort
 from hpc_ops.run_record import RunSettings
 from hpc_ops.service import AskConfig, ask
+from hpc_ops.sweep import DEFAULT_INTERVAL_SECONDS
 from hpc_ops.telemetry import build_tracer_provider
 
 SERVER_ENV = "HPC_OPS_MCP_SERVER"
@@ -74,6 +75,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve.add_argument(
         "--port", type=int, default=DEFAULT_PORT, help=f"port (default: {DEFAULT_PORT})"
+    )
+    serve.add_argument(
+        "--sweep-interval",
+        type=positive_int,
+        default=int(DEFAULT_INTERVAL_SECONDS),
+        metavar="SECONDS",
+        help="seconds between read-only fleet sweeps for GET /api/fleet "
+        f"(default: {int(DEFAULT_INTERVAL_SECONDS)})",
+    )
+    serve.add_argument(
+        "--no-sweep", action="store_true", help="do not sweep; GET /api/fleet returns 404"
     )
     return parser
 
@@ -276,7 +288,8 @@ def _serve(args: argparse.Namespace, config: AskConfig) -> int:
 
     from hpc_ops.api import create_app
 
-    uvicorn.run(create_app(config), host=args.host, port=args.port)
+    interval = None if args.no_sweep else float(args.sweep_interval)
+    uvicorn.run(create_app(config, sweep_interval=interval), host=args.host, port=args.port)
     return 0
 
 

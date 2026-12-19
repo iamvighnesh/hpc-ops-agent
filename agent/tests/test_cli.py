@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -265,3 +266,32 @@ def test_ask_in_multi_mode_delegates_to_a_subagent_and_records_it(
     assert record["usage"]["inputTokens"] == 410
     assert [run["name"] for run in record["subagents"]] == ["workload-and-cost"]
     assert record["subagents"][0]["outcome"] == "answered"
+
+
+@pytest.mark.parametrize(
+    ("flags", "interval"),
+    [([], 300.0), (["--sweep-interval", "60"], 60.0), (["--no-sweep"], None)],
+)
+def test_serve_passes_the_sweep_interval_to_the_app(
+    flags: list[str],
+    interval: float | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import uvicorn
+
+    from hpc_ops import api
+
+    server = tmp_path / "hpc-ops-mcp"
+    server.touch()
+    seen: dict[str, Any] = {}
+
+    def create_app(config: Any, *, sweep_interval: float | None = None) -> str:
+        seen["sweep_interval"] = sweep_interval
+        return "app"
+
+    monkeypatch.setattr(api, "create_app", create_app)
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: seen.update(app=app, **kwargs))
+
+    assert main(["serve", "--server", str(server), "--no-record", *flags]) == 0
+    assert seen == {"sweep_interval": interval, "app": "app", "host": "127.0.0.1", "port": 8000}

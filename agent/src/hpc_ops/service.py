@@ -4,7 +4,6 @@ The CLI and the HTTP API both call ask(), so a question asked either way runs th
 same code and produces the same run record.
 """
 
-import json
 import time
 import uuid
 from collections.abc import Sequence
@@ -13,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from hpc_ops import telemetry
+from hpc_ops import sweep, telemetry
 from hpc_ops.agent import SYSTEM_PROMPT, AgentResult, run_agent
 from hpc_ops.mcp_tools import McpTools, ToolOutput
 from hpc_ops.messages import ToolCall, Usage
@@ -126,8 +125,4 @@ async def ask(
 async def list_clusters(config: AskConfig) -> list[dict[str, Any]]:
     """Return what list_clusters reports: every cluster the server serves."""
     async with McpTools(config.server, config.server_args) as tools:
-        output = await tools.call("list_clusters", {})
-    if output.is_error:
-        raise RuntimeError(f"list_clusters failed: {output.text}")
-    clusters: list[dict[str, Any]] = json.loads(output.text)["clusters"]
-    return clusters
+        return await sweep.list_clusters(tools)

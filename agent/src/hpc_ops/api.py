@@ -1,8 +1,9 @@
-"""HTTP API for the web UI: lists the clusters and answers questions as server-sent events.
+"""HTTP API for the web UI: the fleet view, the clusters, and answers as server-sent events.
 
-GET /api/clusters lists the clusters the MCP server serves, as list_clusters
-reports them. POST /api/ask takes {"question": ..., "mode": "single" | "multi",
-"clusters": [...]} and streams:
+GET /api/fleet returns the latest read-only sweep: a card per cluster and the
+attention items (see sweep.py). GET /api/clusters lists the clusters the MCP server
+serves, as list_clusters reports them. POST /api/ask takes
+{"question": ..., "mode": "single" | "multi", "clusters": [...]} and streams:
 
 - run: the run id and the settings, sent first
 - tool: one event per finished tool call, with the agent that made it
@@ -22,10 +23,11 @@ import contextlib
 import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 import anthropic
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -36,6 +38,7 @@ from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
 from hpc_ops.run_record import Mode
 from hpc_ops.service import AskConfig, ask, list_clusters
+from hpc_ops.sweep import FleetSweeper
 
 MAX_QUESTION_LENGTH = 4000
 MAX_CLUSTERS = 50
@@ -94,10 +97,17 @@ class ClusterCache:
             return self._clusters
 
 
-def create_app(config: AskConfig, *, model_factory: ModelFactory | None = None) -> FastAPI:
+def create_app(
+    config: AskConfig,
+    *,
+    model_factory: ModelFactory | None = None,
+    sweep_interval: float | None = None,
+) -> FastAPI:
     """Return the API app. Every request runs with the settings in config.
 
     model_factory makes the model for each run; tests pass one that returns a fake.
+    sweep_interval is the seconds between fleet sweeps; None turns the sweep off.
+    The sweep starts with the app's lifespan and stops with it.
     """
     settings = config.settings
 
@@ -106,7 +116,23 @@ def create_app(config: AskConfig, *, model_factory: ModelFactory | None = None) 
 
     make_model = model_factory or default_model
     cache = ClusterCache(config)
-    app = FastAPI(title="hpc-ops", version=__version__)
+    sweeper = (
+        None
+        if sweep_interval is None
+        else FleetSweeper(config.server, config.server_args, sweep_interval)
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if sweeper is not None:
+            sweeper.start()
+        try:
+            yield
+        finally:
+            if sweeper is not None:
+                await sweeper.stop()
+
+    app = FastAPI(title="hpc-ops", version=__version__, lifespan=lifespan)
 
     async def checked(request: AskRequest) -> AskRequest:
         """Reject a request that names a cluster the server does not serve.
@@ -132,6 +158,27 @@ def create_app(config: AskConfig, *, model_factory: ModelFactory | None = None) 
             "backend": settings.backend,
             "scenario": settings.scenario,
             "clusterName": settings.cluster_name,
+        }
+
+    @app.get("/api/fleet")
+    def fleet(response: Response) -> dict[str, Any]:
+        """Return the latest sweep: a card per cluster and the attention items.
+
+        404 when the sweep is off; 503 with Retry-After until the first sweep ends.
+        """
+        if sweeper is None:
+            raise HTTPException(404, "the fleet sweep is off")
+        snapshot = sweeper.snapshot
+        if snapshot is None:
+            detail = "the first fleet sweep has not finished"
+            if sweeper.last_error is not None:
+                detail += f"; last error: {sweeper.last_error}"
+            raise HTTPException(503, detail, headers={"Retry-After": "5"})
+        response.headers["Cache-Control"] = "no-store"
+        return {
+            **snapshot.to_json(),
+            "intervalSeconds": sweeper.interval_seconds,
+            "lastError": sweeper.last_error,
         }
 
     @app.get("/api/clusters")
