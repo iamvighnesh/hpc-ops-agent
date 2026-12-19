@@ -3,12 +3,14 @@
 from collections.abc import Sequence
 from typing import cast
 
-from anthropic import AsyncAnthropic, OpenTelemetryOptions
+from anthropic import AsyncAnthropic, OpenTelemetryOptions, omit
 from anthropic.types.beta import (
+    BetaCacheControlEphemeralParam,
     BetaContentBlock,
     BetaContentBlockParam,
     BetaMessage,
     BetaMessageParam,
+    BetaTextBlockParam,
     BetaToolParam,
     BetaToolResultBlockParam,
 )
@@ -30,6 +32,10 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 DEFAULT_EFFORT: Effort = "high"
 
+# Prompt caching uses the default 5-minute TTL: the turns of one question are seconds
+# apart, and the 1-hour TTL doubles the price of each cache write.
+EPHEMERAL: BetaCacheControlEphemeralParam = {"type": "ephemeral"}
+
 # The SDK's own spans stay on: they record retries and HTTP status under our chat span,
 # without prompt or answer content. Propagation is off so trace ids are not sent to the
 # API in request headers. Passing this option also makes the SDK ignore the
@@ -43,6 +49,11 @@ OPEN_TELEMETRY: OpenTelemetryOptions = {
 class AnthropicModel:
     """Calls Claude with adaptive thinking, explicit effort and server-side refusal fallback.
 
+    With prompt_cache on (the default), each request carries two cache breakpoints:
+    one on the system prompt, which caches the tool definitions and the system prompt
+    together, and the request-level automatic breakpoint, which caches the conversation
+    so far. Later turns of the same question then read the earlier prefix from the cache.
+
     Credentials come from the SDK's default chain: ANTHROPIC_API_KEY, or a profile
     created with `ant auth login`.
     """
@@ -53,11 +64,13 @@ class AnthropicModel:
         *,
         effort: Effort = DEFAULT_EFFORT,
         max_tokens: int = 16000,
+        prompt_cache: bool = True,
         client: AsyncAnthropic | None = None,
     ) -> None:
         self._model = model
         self._effort: Effort = effort
         self._max_tokens = max_tokens
+        self._prompt_cache = prompt_cache
         if client is None:
             client = AsyncAnthropic(open_telemetry=OPEN_TELEMETRY)
         self._client = client
@@ -70,6 +83,10 @@ class AnthropicModel:
     def provider(self) -> str:
         return "anthropic"
 
+    @property
+    def prompt_cache(self) -> bool:
+        return self._prompt_cache
+
     async def complete(
         self,
         *,
@@ -77,10 +94,14 @@ class AnthropicModel:
         messages: Sequence[Message],
         tools: Sequence[ToolSpec],
     ) -> AssistantMessage:
+        api_system: str | list[BetaTextBlockParam] = system
+        if self._prompt_cache:
+            api_system = [{"type": "text", "text": system, "cache_control": EPHEMERAL}]
         async with self._client.beta.messages.stream(
             model=self._model,
             max_tokens=self._max_tokens,
-            system=system,
+            system=api_system,
+            cache_control=EPHEMERAL if self._prompt_cache else omit,
             messages=to_api_messages(messages),
             tools=[to_api_tool(spec) for spec in tools],
             thinking={"type": "adaptive"},

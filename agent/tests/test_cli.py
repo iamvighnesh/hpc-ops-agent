@@ -217,11 +217,37 @@ def test_ask_prints_the_answer_and_records_the_run(
     assert record["outcome"] == "answered"
     assert record["usage"]["inputTokens"] == 300
     assert record["settings"]["effort"] == "high"
+    assert record["settings"]["promptCache"] is True
     assert record["settings"]["backend"] == "fake"
     assert record["settings"]["scenario"] == "default"
     assert record["settings"]["clusters"] is None
     assert record["agentVersion"] == "0.11.0"
     assert len(record["promptSha256"]) == 64
+
+
+def test_no_prompt_cache_reaches_the_model_and_the_record(
+    server_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made: list[dict[str, Any]] = []
+
+    def fake_model(*args: Any, **kwargs: Any) -> FakeModel:
+        made.append(kwargs)
+        return FakeModel([AssistantMessage("Quota.", usage=Usage(10, 5))])
+
+    monkeypatch.setattr(cli, "AnthropicModel", fake_model)
+    record_path = tmp_path / "runs.jsonl"
+
+    args = ["--server", str(server_binary), "--record", str(record_path), "--no-prompt-cache"]
+    code = main(["ask", "Why?", *args])
+
+    capsys.readouterr()
+    assert code == 0
+    assert made[0]["prompt_cache"] is False
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    assert record["settings"]["promptCache"] is False
 
 
 def test_ask_in_multi_mode_delegates_to_a_subagent_and_records_it(

@@ -58,6 +58,7 @@ def test_health_reports_the_settings(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert response.json()["backend"] == "fake"
     assert response.json()["scenario"] == "default"
+    assert response.json()["promptCache"] is True
 
 
 def test_ask_streams_run_tool_and_answer_events_and_records_the_run(

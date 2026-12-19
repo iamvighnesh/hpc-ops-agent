@@ -134,6 +134,12 @@ def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
         help="model effort level",
     )
     parser.add_argument(
+        "--no-prompt-cache",
+        dest="prompt_cache",
+        action="store_false",
+        help="send model requests without prompt-cache breakpoints (default: caching on)",
+    )
+    parser.add_argument(
         "--max-turns",
         type=positive_int,
         default=DEFAULT_MAX_TURNS,
@@ -197,6 +203,7 @@ def ask_config(args: argparse.Namespace) -> AskConfig:
         model=args.model,
         effort=args.effort,
         max_turns=args.max_turns,
+        prompt_cache=args.prompt_cache,
         backend=backend,
         scenario=scenario,
         cluster_name=args.cluster_name,
@@ -256,7 +263,7 @@ def server_args(args: argparse.Namespace) -> list[str]:
 
 
 async def _ask(args: argparse.Namespace, config: AskConfig) -> int:
-    model = AnthropicModel(args.model, effort=args.effort)
+    model = AnthropicModel(args.model, effort=args.effort, prompt_cache=args.prompt_cache)
     printer = _print_agent_tool_call if args.mode == "multi" else _print_tool_call
     outcome = await ask(
         args.question,

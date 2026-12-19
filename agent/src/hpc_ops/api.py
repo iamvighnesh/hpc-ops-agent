@@ -112,7 +112,9 @@ def create_app(
     settings = config.settings
 
     def default_model() -> ModelClient:
-        return AnthropicModel(settings.model, effort=settings.effort)
+        return AnthropicModel(
+            settings.model, effort=settings.effort, prompt_cache=settings.prompt_cache
+        )
 
     make_model = model_factory or default_model
     cache = ClusterCache(config)
@@ -155,6 +157,7 @@ def create_app(
             "version": __version__,
             "model": settings.model,
             "effort": settings.effort,
+            "promptCache": settings.prompt_cache,
             "backend": settings.backend,
             "scenario": settings.scenario,
             "clusterName": settings.cluster_name,

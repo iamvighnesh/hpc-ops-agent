@@ -91,13 +91,15 @@ class FakeApi:
             content=self.bodies.pop(0),
         )
 
-    def model(self, open_telemetry: OpenTelemetryOptions | None = None) -> AnthropicModel:
+    def model(
+        self, open_telemetry: OpenTelemetryOptions | None = None, *, prompt_cache: bool = True
+    ) -> AnthropicModel:
         client = AsyncAnthropic(
             api_key="test-key",
             http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(self.handle)),
             open_telemetry=open_telemetry,
         )
-        return AnthropicModel(client=client)
+        return AnthropicModel(prompt_cache=prompt_cache, client=client)
 
 
 THINKING = {"type": "thinking", "thinking": "", "signature": "sig-abc"}
@@ -122,7 +124,14 @@ async def test_sends_recommended_request_settings() -> None:
     assert sent["thinking"] == {"type": "adaptive"}
     assert sent["output_config"] == {"effort": "high"}
     assert sent["fallbacks"] == "default"
-    assert sent["system"] == "You are an operator."
+    assert sent["system"] == [
+        {
+            "type": "text",
+            "text": "You are an operator.",
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+    assert sent["cache_control"] == {"type": "ephemeral"}
     assert sent["messages"] == [{"role": "user", "content": "Hi"}]
     assert sent["tools"] == [
         {
@@ -138,6 +147,45 @@ async def test_sends_recommended_request_settings() -> None:
     assert reply.tool_calls == ()
     assert reply.usage == Usage(input_tokens=10, output_tokens=5)
     assert reply.model == "claude-opus-5-5"
+
+
+@pytest.mark.anyio
+async def test_prompt_cache_off_sends_no_breakpoints() -> None:
+    api = FakeApi(stream_body([{"type": "text", "text": "Hello"}], "end_turn"))
+    model = api.model(prompt_cache=False)
+
+    await model.complete(system="You are an operator.", messages=[UserMessage("Hi")], tools=[TOOL])
+
+    sent = api.requests[0]
+    assert model.prompt_cache is False
+    assert sent["system"] == "You are an operator."
+    assert "cache_control" not in sent
+    assert "cache_control" not in json.dumps(sent)
+
+
+@pytest.mark.anyio
+async def test_each_turn_sends_the_same_cached_prefix() -> None:
+    api = FakeApi(
+        stream_body([TOOL_USE], "tool_use"),
+        stream_body([{"type": "text", "text": "Done."}], "end_turn"),
+    )
+    model = api.model()
+    first = await model.complete(
+        system="You are an operator.", messages=[UserMessage("Hi")], tools=[TOOL]
+    )
+    result = ToolResult("toolu_1", ToolOutput("{}"))
+
+    await model.complete(
+        system="You are an operator.",
+        messages=[UserMessage("Hi"), first, ToolResultsMessage((result,))],
+        tools=[TOOL],
+    )
+
+    # The cache only hits when tools and system are byte-identical between turns.
+    one, two = api.requests
+    assert one["tools"] == two["tools"]
+    assert one["system"] == two["system"]
+    assert two["messages"][: len(one["messages"])] == one["messages"]
 
 
 @pytest.mark.anyio

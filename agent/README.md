@@ -33,6 +33,12 @@ uv run hpc-ops ask --mode multi "Why is rl-sweep-1 still pending?"
 
 Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--record`, turn off with `--no-record`). A record holds the settings, mode, outcome, answer, token usage, and every model turn and tool call. In multi mode it also lists each sub-agent run with its question, answer, usage and messages, and the top-level usage is the total for all agents. The `runs/` folder is not committed.
 
+## Prompt caching
+
+Prompt caching is on by default. Each model request marks two cache breakpoints with the 5-minute TTL: one on the system prompt, which caches the tool definitions and the system prompt together, and the request-level automatic breakpoint, which caches the conversation so far. Later turns of the same question then read that prefix from the cache instead of paying full input price for it. In multi mode each agent has its own system prompt, so each gets its own cache entry. `--no-prompt-cache` sends requests without breakpoints, on `ask` and on `serve`.
+
+The run record's `settings.promptCache` says which way a run went, and its usage, like the `chat` spans, has `cacheReadInputTokens` and `cacheCreationInputTokens`. A cache write costs 1.25 times the input price and a read a fraction of it, so a question that ends after a single model call costs slightly more with caching on.
+
 ## HTTP API
 
 `hpc-ops serve` runs the same agent behind an HTTP API for the web UI. It takes the same flags as `ask`, plus `--host` (default `127.0.0.1`) and `--port` (default `8000`). Every request uses the settings the server was started with; a request chooses only its question and mode.
@@ -42,7 +48,7 @@ uv run hpc-ops serve
 curl -N http://127.0.0.1:8000/api/ask -H 'content-type: application/json' -d '{"question": "Why is rl-sweep-1 still pending?"}'
 ```
 
-`GET /api/health` reports the version, model, effort and backend. `POST /api/ask` takes `{"question": "...", "mode": "single"}` (questions of 1 to 4,000 characters; mode `single` or `multi`) and streams server-sent events:
+`GET /api/health` reports the version, model, effort, prompt caching and backend. `POST /api/ask` takes `{"question": "...", "mode": "single"}` (questions of 1 to 4,000 characters; mode `single` or `multi`) and streams server-sent events:
 
 | Event | When | Data |
 | --- | --- | --- |
