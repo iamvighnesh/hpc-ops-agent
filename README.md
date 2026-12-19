@@ -10,7 +10,7 @@ An AI agent that answers operations questions about Kubernetes-based HPC and GPU
 | --- | --- | --- |
 | `mcp-server` | Go | MCP server exposing read-only cluster tools, with a live Kubernetes backend and a deterministic fake backend |
 | `agent` | Python | Orchestrator with two sub-agents and a provider-agnostic model interface |
-| `web` | TypeScript | Chat UI with Entra ID sign-in |
+| `web` | TypeScript | React UI: fleet overview now; ask flow and Entra ID sign-in next |
 | `deploy` | YAML, shell | Local kind cluster with simulated GPU and spot nodes (KWOK) and Kueue; OpenCost later |
 
 ## Development
@@ -52,7 +52,7 @@ A simulated five-cluster fleet needs no credentials: [fleet.example.yaml](mcp-se
 
 ### HTTP API
 
-`hpc-ops serve` takes the same server, backend, model and record flags as `ask` and serves the API the web UI uses, on `127.0.0.1:8000` by default.
+`hpc-ops serve` takes the same server, backend, model and record flags as `ask` and serves the API the [web UI](web/README.md) uses, on `127.0.0.1:8000` by default.
 
 | Method and path | What it does |
 | --- | --- |

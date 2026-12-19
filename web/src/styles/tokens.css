@@ -1,0 +1,59 @@
+/* Design tokens from the frozen v11 mocks. Light is the default; dark is neutral grey. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #fff;
+  --ink: #0f172a;
+  --muted: #475569;
+  --line: #e2e8f0;
+  --chip: #f1f5f9;
+  --accent: #1d4ed8;
+  --on-accent: #fff;
+  --accent-soft: #e7edfd;
+  --brand: #1d4ed8;
+  --on-brand: #fff;
+  --signal: #22c55e;
+  --ok: #15803d;
+  --ok-bg: #dcfce7;
+  --warn: #78350f;
+  --warn-bg: #fef3c7;
+  --bad: #b91c1c;
+  --bad-bg: #fee2e2;
+  --skel: #e8ecf2;
+  --skel-hi: #f6f8fb;
+  --hover: rgba(15, 23, 42, 0.05);
+  --shadow: rgba(15, 23, 42, 0.18);
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-serif: Newsreader, Georgia, "Times New Roman", serif;
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 14px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #161618;
+  --surface: #1f1f22;
+  --ink: #ececef;
+  --muted: #a1a1aa;
+  --line: #2e2e33;
+  --chip: #28282c;
+  --accent: #8fb0f5;
+  --on-accent: #121214;
+  --accent-soft: rgba(143, 176, 245, 0.16);
+  --brand: #8fb0f5;
+  --on-brand: #121214;
+  --signal: #5bd68a;
+  --ok: #5bd68a;
+  --ok-bg: #1d3326;
+  --warn: #f0c75e;
+  --warn-bg: #3a3118;
+  --bad: #f87171;
+  --bad-bg: #3b1d1d;
+  --skel: #28282c;
+  --skel-hi: #34343a;
+  --hover: rgba(255, 255, 255, 0.06);
+  --shadow: rgba(0, 0, 0, 0.45);
+}
