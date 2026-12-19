@@ -5,10 +5,7 @@ import asyncio
 import json
 import os
 import sys
-import time
-import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
 
@@ -16,17 +13,20 @@ import anthropic
 from opentelemetry import trace
 
 from hpc_ops import __version__
-from hpc_ops.agent import DEFAULT_MAX_TURNS, SYSTEM_PROMPT, run_agent
-from hpc_ops.anthropic_model import DEFAULT_EFFORT, DEFAULT_MODEL, AnthropicModel, Effort
-from hpc_ops.mcp_tools import McpTools, ServerStartError, ToolOutput
+from hpc_ops.agent import DEFAULT_MAX_TURNS
+from hpc_ops.anthropic_model import DEFAULT_EFFORT, DEFAULT_MODEL, AnthropicModel
+from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall
-from hpc_ops.run_record import RunSettings, append_record, build_record, current_provenance
-from hpc_ops.subagents import MULTI_AGENT_PROMPTS, run_multi_agent
+from hpc_ops.model import Effort
+from hpc_ops.run_record import RunSettings
+from hpc_ops.service import AskConfig, ask
 from hpc_ops.telemetry import build_tracer_provider
 
 SERVER_ENV = "HPC_OPS_MCP_SERVER"
 DEFAULT_SCENARIO = "default"
 DEFAULT_RECORD = Path("runs/runs.jsonl")
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
 
 
 def positive_int(value: str) -> int:
@@ -47,67 +47,83 @@ def build_parser() -> argparse.ArgumentParser:
 
     ask = commands.add_parser("ask", help="ask the agent one question")
     ask.add_argument("question", help="the question, in quotes")
-    ask.add_argument(
-        "--server",
-        default=os.environ.get(SERVER_ENV),
-        help=f"path to the hpc-ops MCP server binary (default: ${SERVER_ENV})",
-    )
-    ask.add_argument(
-        "--backend",
-        choices=["fake", "kube"],
-        default="fake",
-        help="fake: an embedded scenario; kube: the cluster in the kubeconfig",
-    )
-    ask.add_argument(
-        "--scenario",
-        help=f"scenario the fake backend serves (default: {DEFAULT_SCENARIO})",
-    )
-    ask.add_argument(
-        "--kubeconfig",
-        help="kubeconfig for the kube backend (default: $KUBECONFIG, then ~/.kube/config)",
-    )
-    ask.add_argument(
-        "--cluster-name",
-        help="cluster name the kube backend reports (default: the kubeconfig context name)",
-    )
-    ask.add_argument(
-        "--pool-label",
-        help="node label that names a node's pool on the kube backend "
-        "(default: karpenter.sh/nodepool)",
-    )
-    ask.add_argument("--model", default=DEFAULT_MODEL, help="Claude model id")
-    ask.add_argument(
-        "--effort",
-        default=DEFAULT_EFFORT,
-        choices=get_args(Effort.__value__),
-        help="model effort level",
-    )
+    _add_run_arguments(ask)
     ask.add_argument(
         "--mode",
         choices=["single", "multi"],
         default="single",
         help="single: one agent with every tool; multi: an orchestrator and two sub-agents",
     )
-    ask.add_argument(
+
+    serve = commands.add_parser(
+        "serve", help="serve the HTTP API that streams answers over server-sent events"
+    )
+    _add_run_arguments(serve)
+    serve.add_argument(
+        "--host", default=DEFAULT_HOST, help=f"address to listen on (default: {DEFAULT_HOST})"
+    )
+    serve.add_argument(
+        "--port", type=int, default=DEFAULT_PORT, help=f"port (default: {DEFAULT_PORT})"
+    )
+    return parser
+
+
+def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the flags that choose the server, backend, model and record file."""
+    parser.add_argument(
+        "--server",
+        default=os.environ.get(SERVER_ENV),
+        help=f"path to the hpc-ops MCP server binary (default: ${SERVER_ENV})",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=["fake", "kube"],
+        default="fake",
+        help="fake: an embedded scenario; kube: the cluster in the kubeconfig",
+    )
+    parser.add_argument(
+        "--scenario",
+        help=f"scenario the fake backend serves (default: {DEFAULT_SCENARIO})",
+    )
+    parser.add_argument(
+        "--kubeconfig",
+        help="kubeconfig for the kube backend (default: $KUBECONFIG, then ~/.kube/config)",
+    )
+    parser.add_argument(
+        "--cluster-name",
+        help="cluster name the kube backend reports (default: the kubeconfig context name)",
+    )
+    parser.add_argument(
+        "--pool-label",
+        help="node label that names a node's pool on the kube backend "
+        "(default: karpenter.sh/nodepool)",
+    )
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="Claude model id")
+    parser.add_argument(
+        "--effort",
+        default=DEFAULT_EFFORT,
+        choices=get_args(Effort.__value__),
+        help="model effort level",
+    )
+    parser.add_argument(
         "--max-turns",
         type=positive_int,
         default=DEFAULT_MAX_TURNS,
         help="model calls allowed per agent (each sub-agent gets its own budget)",
     )
-    ask.add_argument(
+    parser.add_argument(
         "--record",
         type=Path,
         default=DEFAULT_RECORD,
         help=f"JSONL file each run is appended to (default: {DEFAULT_RECORD})",
     )
-    ask.add_argument("--no-record", action="store_true", help="do not record the run")
-    return parser
+    parser.add_argument("--no-record", action="store_true", help="do not record the run")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command != "ask":
+    if args.command not in ("ask", "serve"):
         parser.print_help()
         return 0
     if not args.server or not Path(args.server).is_file():
@@ -117,14 +133,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"--server or set {SERVER_ENV}."
         )
     try:
-        args.server_args = server_args(args)
+        config = ask_config(args)
     except ValueError as err:
         parser.error(str(err))
     provider = build_tracer_provider()
     if provider is not None:
         trace.set_tracer_provider(provider)
     try:
-        return asyncio.run(_ask(args))
+        if args.command == "serve":
+            return _serve(args, config)
+        return asyncio.run(_ask(args, config))
     except anthropic.AnthropicError as err:
         print(f"hpc-ops: model call failed: {err}", file=sys.stderr)
         return 2
@@ -134,6 +152,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     finally:
         if provider is not None:
             provider.shutdown()  # flushes spans still waiting in the batch processor
+
+
+def ask_config(args: argparse.Namespace) -> AskConfig:
+    """Return the run configuration the flags describe.
+
+    Raises ValueError when a flag belongs to the other backend.
+    """
+    settings = RunSettings(
+        model=args.model,
+        effort=args.effort,
+        max_turns=args.max_turns,
+        backend=args.backend,
+        scenario=(args.scenario or DEFAULT_SCENARIO) if args.backend == "fake" else None,
+        cluster_name=args.cluster_name,
+    )
+    return AskConfig(
+        server=args.server,
+        server_args=tuple(server_args(args)),
+        settings=settings,
+        record=None if args.no_record else args.record,
+    )
 
 
 def server_args(args: argparse.Namespace) -> list[str]:
@@ -165,35 +204,11 @@ def server_args(args: argparse.Namespace) -> list[str]:
     return flags
 
 
-async def _ask(args: argparse.Namespace) -> int:
+async def _ask(args: argparse.Namespace, config: AskConfig) -> int:
     model = AnthropicModel(args.model, effort=args.effort)
-    started_at = datetime.now(UTC)
-    run_id = str(uuid.uuid4())
-    start = time.perf_counter()
-    async with McpTools(args.server, args.server_args) as tools:
-        if args.mode == "multi":
-            multi = await run_multi_agent(
-                args.question,
-                model=model,
-                tools=tools,
-                max_turns=args.max_turns,
-                on_tool_call=_print_agent_tool_call,
-                run_id=run_id,
-            )
-            result, subagents, usage = multi.result, multi.subagents, multi.usage
-            prompts = MULTI_AGENT_PROMPTS
-        else:
-            result = await run_agent(
-                args.question,
-                model=model,
-                tools=tools,
-                max_turns=args.max_turns,
-                on_tool_call=_print_tool_call,
-                run_id=run_id,
-            )
-            subagents, usage = (), result.usage
-            prompts = SYSTEM_PROMPT
-    duration = time.perf_counter() - start
+    printer = _print_agent_tool_call if args.mode == "multi" else _print_tool_call
+    outcome = await ask(args.question, config, model=model, mode=args.mode, on_tool_call=printer)
+    result, usage = outcome.result, outcome.usage
 
     if result.answer:
         print(result.answer)
@@ -202,35 +217,24 @@ async def _ask(args: argparse.Namespace) -> int:
         f"{usage.output_tokens} output tokens",
         file=sys.stderr,
     )
-    if not args.no_record:
-        settings = RunSettings(
-            model=args.model,
-            effort=args.effort,
-            max_turns=args.max_turns,
-            backend=args.backend,
-            scenario=(args.scenario or DEFAULT_SCENARIO) if args.backend == "fake" else None,
-            cluster_name=args.cluster_name,
-        )
-        record = build_record(
-            args.question,
-            result,
-            settings,
-            provenance=current_provenance(prompts),
-            started_at=started_at,
-            duration_seconds=duration,
-            run_id=run_id,
-            mode=args.mode,
-            subagents=subagents,
-        )
-        append_record(args.record, record)
-        print(f"hpc-ops: run {record['runId']} recorded in {args.record}", file=sys.stderr)
+    if config.record is not None:
+        print(f"hpc-ops: run {outcome.run_id} recorded in {config.record}", file=sys.stderr)
     if result.outcome != "answered":
         print(f"hpc-ops: stopped after {result.turns} turns: {result.outcome}", file=sys.stderr)
         return 1
     return 0
 
 
-def _print_tool_call(call: ToolCall, output: ToolOutput) -> None:
+def _serve(args: argparse.Namespace, config: AskConfig) -> int:
+    import uvicorn
+
+    from hpc_ops.api import create_app
+
+    uvicorn.run(create_app(config), host=args.host, port=args.port)
+    return 0
+
+
+def _print_tool_call(_agent: str, call: ToolCall, output: ToolOutput) -> None:
     status = "error" if output.is_error else "ok"
     print(f"-> {call.name} {json.dumps(call.arguments)} [{status}]", file=sys.stderr)
 

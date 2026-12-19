@@ -1,7 +1,7 @@
 """ModelClient for Claude models through the Anthropic API."""
 
 from collections.abc import Sequence
-from typing import Literal, cast
+from typing import cast
 
 from anthropic import AsyncAnthropic, OpenTelemetryOptions
 from anthropic.types.beta import (
@@ -23,11 +23,10 @@ from hpc_ops.messages import (
     Usage,
     UserMessage,
 )
+from hpc_ops.model import Effort
 
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-
-type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 DEFAULT_EFFORT: Effort = "high"
 

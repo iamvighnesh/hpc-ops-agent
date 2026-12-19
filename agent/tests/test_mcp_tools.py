@@ -90,3 +90,15 @@ async def test_concurrent_calls_share_one_server_session(server_binary: Path) ->
     assert not queue.is_error and not pools.is_error
     assert "queues" in json.loads(queue.text)
     assert "pools" in json.loads(pools.text)
+
+
+@pytest.mark.anyio
+async def test_an_error_inside_the_block_is_raised_unwrapped(server_binary: Path) -> None:
+    class ModelDown(Exception):
+        pass
+
+    # Without the unwrap, the client's task groups raise an ExceptionGroup, and an
+    # `except ModelDown` in the caller would not catch it.
+    with pytest.raises(ModelDown):
+        async with McpTools(str(server_binary)):
+            raise ModelDown

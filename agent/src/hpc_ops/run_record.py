@@ -31,6 +31,7 @@ from hpc_ops.messages import (
     Usage,
     UserMessage,
 )
+from hpc_ops.model import Effort
 from hpc_ops.subagents import SubAgentRun
 
 # 2: adds mode and subagents; usage becomes the total across all agents in a run.
@@ -48,7 +49,7 @@ class RunSettings:
     """The settings a run used, recorded so runs can be compared."""
 
     model: str
-    effort: str
+    effort: Effort
     max_turns: int
     backend: str = "fake"
     # The fake backend's scenario; None on the kube backend.

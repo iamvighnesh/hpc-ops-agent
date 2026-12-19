@@ -1,0 +1,136 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import anthropic
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+
+from hpc_ops.api import create_app
+from hpc_ops.messages import AssistantMessage, ToolCall, Usage
+from hpc_ops.model import FakeModel, ModelClient
+from hpc_ops.run_record import RunSettings
+from hpc_ops.service import AskConfig
+
+SETTINGS = RunSettings(model="fake", effort="high", max_turns=10)
+
+
+def _config(server: Path, record: Path | None) -> AskConfig:
+    return AskConfig(
+        server=str(server),
+        server_args=("-backend", "fake", "-scenario", "default"),
+        settings=SETTINGS,
+        record=record,
+    )
+
+
+def _events(response: httpx2.Response) -> list[tuple[str, Any]]:
+    """Parse an SSE body into (event, data) pairs, skipping keep-alive comments."""
+    events = []
+    for block in response.text.strip().split("\n\n"):
+        fields = dict(
+            line.split(": ", 1) for line in block.splitlines() if not line.startswith(":")
+        )
+        if fields:
+            events.append((fields["event"], json.loads(fields["data"])))
+    return events
+
+
+def test_health_reports_the_settings(tmp_path: Path) -> None:
+    client = TestClient(create_app(_config(tmp_path / "unused", None)))
+
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["backend"] == "fake"
+    assert response.json()["scenario"] == "default"
+
+
+def test_ask_streams_run_tool_and_answer_events_and_records_the_run(
+    server_binary: Path, tmp_path: Path
+) -> None:
+    call = ToolCall("call_1", "get_job_queue", {})
+    replies = [
+        AssistantMessage("", (call,), "tool_use", Usage(100, 20)),
+        AssistantMessage("rl-sweep-1 waits on quota.", usage=Usage(200, 40)),
+    ]
+    record = tmp_path / "runs.jsonl"
+    app = create_app(_config(server_binary, record), model_factory=lambda: FakeModel(replies))
+
+    response = TestClient(app).post("/api/ask", json={"question": "Why?"})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = _events(response)
+    assert [name for name, _ in events] == ["run", "tool", "answer"]
+    run, tool, answer = (data for _, data in events)
+    assert run["mode"] == "single"
+    assert tool == {
+        "agent": "hpc-ops",
+        "name": "get_job_queue",
+        "arguments": {},
+        "isError": False,
+    }
+    assert answer["answer"] == "rl-sweep-1 waits on quota."
+    assert answer["outcome"] == "answered"
+    assert answer["usage"] == {"inputTokens": 300, "outputTokens": 60}
+    assert answer["runId"] == run["runId"]
+    assert json.loads(record.read_text(encoding="utf-8"))["runId"] == run["runId"]
+
+
+def test_ask_in_multi_mode_names_the_subagent_on_tool_events(server_binary: Path) -> None:
+    delegate = ToolCall("call_1", "ask_workload_and_cost", {"question": "Why?"})
+    queue = ToolCall("call_2", "get_job_queue", {})
+    replies = [
+        AssistantMessage("", (delegate,), "tool_use", Usage(100, 20)),
+        AssistantMessage("", (queue,), "tool_use", Usage(50, 10)),
+        AssistantMessage("gpu-training quota is full.", usage=Usage(60, 10)),
+        AssistantMessage("rl-sweep-1 waits on quota.", usage=Usage(200, 40)),
+    ]
+    app = create_app(_config(server_binary, None), model_factory=lambda: FakeModel(replies))
+
+    response = TestClient(app).post("/api/ask", json={"question": "Why?", "mode": "multi"})
+
+    events = _events(response)
+    tools = [(data["agent"], data["name"]) for name, data in events if name == "tool"]
+    assert tools == [
+        ("workload-and-cost", "get_job_queue"),
+        ("orchestrator", "ask_workload_and_cost"),
+    ]
+    assert events[-1][1]["recorded"] is False
+
+
+def test_a_model_error_ends_the_stream_with_an_error_event(server_binary: Path) -> None:
+    class FailingModel(FakeModel):
+        async def complete(self, **kwargs: Any) -> AssistantMessage:
+            request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+            raise anthropic.APIConnectionError(request=request)
+
+    def make() -> ModelClient:
+        return FailingModel([])
+
+    app = create_app(_config(server_binary, None), model_factory=make)
+
+    events = _events(TestClient(app).post("/api/ask", json={"question": "Why?"}))
+
+    assert [name for name, _ in events] == ["run", "error"]
+    assert events[1][1]["message"].startswith("model call failed")
+
+
+def test_a_missing_server_binary_ends_the_stream_with_an_error_event(tmp_path: Path) -> None:
+    app = create_app(_config(tmp_path / "missing", None), model_factory=lambda: FakeModel([]))
+
+    events = _events(TestClient(app).post("/api/ask", json={"question": "Why?"}))
+
+    assert [name for name, _ in events] == ["run", "error"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"question": ""}, {"question": "x" * 4001}, {"question": "q", "mode": "both"}],
+)
+def test_ask_rejects_invalid_requests(tmp_path: Path, body: dict[str, Any]) -> None:
+    client = TestClient(create_app(_config(tmp_path / "unused", None)))
+
+    assert client.post("/api/ask", json=body).status_code == 422
