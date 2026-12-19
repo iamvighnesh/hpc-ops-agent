@@ -63,6 +63,21 @@ func TestAllowKeepsRegistryOrderAndRejectsUnknownNames(t *testing.T) {
 	}
 }
 
+func TestSelectKeepsFileOrderAndRejectsUnknownNames(t *testing.T) {
+	entries := []Entry{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+	got, err := Select(entries, []string{"c", "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Name != "a" || got[1].Name != "c" {
+		t.Errorf("Select(c, a) = %+v, want entries a and c in file order", got)
+	}
+	_, err = Select(entries, []string{"a", "typo"})
+	if err == nil || !strings.Contains(err.Error(), "known clusters: a, b, c") {
+		t.Errorf("Select with an unknown name error = %v, want it to list the known names", err)
+	}
+}
+
 func TestParse(t *testing.T) {
 	good := `clusters:
   - name: aks-uksouth-train

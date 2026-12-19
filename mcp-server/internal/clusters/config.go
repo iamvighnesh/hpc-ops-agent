@@ -3,6 +3,7 @@ package clusters
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"sigs.k8s.io/yaml"
 )
@@ -58,6 +59,33 @@ func Parse(data []byte) ([]Entry, error) {
 		}
 	}
 	return f.Clusters, nil
+}
+
+// Select returns the entries named in names, in file order. It fails on a
+// name the file does not list, so a typo in a scope is an error rather than
+// a silently smaller scope. The server builds backends only for the selected
+// entries, so a cluster outside the scope never needs credentials.
+func Select(entries []Entry, names []string) ([]Entry, error) {
+	known := make(map[string]bool, len(entries))
+	all := make([]string, len(entries))
+	for i, e := range entries {
+		known[e.Name] = true
+		all[i] = e.Name
+	}
+	want := make(map[string]bool, len(names))
+	for _, name := range names {
+		if !known[name] {
+			return nil, fmt.Errorf("unknown cluster %q; known clusters: %s", name, strings.Join(all, ", "))
+		}
+		want[name] = true
+	}
+	var kept []Entry
+	for _, e := range entries {
+		if want[e.Name] {
+			kept = append(kept, e)
+		}
+	}
+	return kept, nil
 }
 
 func (e Entry) validate() error {

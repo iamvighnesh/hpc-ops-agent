@@ -1,0 +1,138 @@
+# Spot-storm scenario: a spot batch cluster losing nodes to evictions.
+# All values are illustrative test data, not measurements.
+name: spot-storm
+description: A spot batch cluster with four evictions in a day and two NotReady nodes.
+asOf: 2026-12-15T09:00:00Z
+nodePools:
+  - name: system
+    instanceType: Standard_D4s_v5
+    spot: false
+    nodes: 2
+    readyNodes: 2
+    gpuCapacity: 0
+    gpuAllocated: 0
+  - name: gpu-spot
+    instanceType: Standard_ND96asr_v4
+    spot: true
+    nodes: 8
+    readyNodes: 6
+    gpuCapacity: 64
+    gpuAllocated: 40
+    # Both nodes were evicted and have not come back; their GPUs are free but unusable.
+    notReadyNodes:
+      - name: gpu-spot-7
+        reason: NodeStatusUnknown
+        since: 2026-12-15T07:45:00Z
+        gpuCapacity: 8
+        gpuAllocated: 0
+      - name: gpu-spot-8
+        reason: KubeletNotReady
+        since: 2026-12-15T08:30:00Z
+        gpuCapacity: 8
+        gpuAllocated: 0
+cluster:
+  name: spot-storm
+  kubernetesVersion: v1.33.1
+  nodeCount: 10
+  pools:
+    - name: system
+      nodeCount: 2
+      gpus: 0
+      spot: false
+    - name: gpu-spot
+      nodeCount: 8
+      gpus: 64
+      spot: true
+spotEvictions:
+  - pool: gpu-spot
+    node: gpu-spot-8
+    time: 2026-12-15T08:25:00Z
+  - pool: gpu-spot
+    node: gpu-spot-7
+    time: 2026-12-15T07:40:00Z
+  - pool: gpu-spot
+    node: gpu-spot-2
+    time: 2026-12-15T02:20:00Z
+  - pool: gpu-spot
+    node: gpu-spot-4
+    time: 2026-12-14T18:00:00Z
+clusterQueues:
+  - name: batch
+    gpuQuota: 48
+    queueingStrategy: BestEffortFIFO
+    withinQueuePreemption: Never
+    flavors:
+      - {name: spot, gpuQuota: 48}
+resourceFlavors:
+  - name: spot
+    nodeLabels: {karpenter.sh/capacity-type: spot}
+    nodePools: [gpu-spot]
+workloads:
+  - name: render-a
+    workloadName: job-render-a-6a2c7
+    namespace: team-media
+    localQueue: batch
+    clusterQueue: batch
+    priority: 50
+    gpus: 16
+    status: admitted
+    flavor: spot
+    createdAt: 2026-12-14T23:00:00Z
+    admittedAt: 2026-12-14T23:01:00Z
+  - name: etl-b
+    workloadName: job-etl-b-d03f9
+    namespace: team-data
+    localQueue: batch
+    clusterQueue: batch
+    priority: 50
+    gpus: 16
+    status: admitted
+    flavor: spot
+    createdAt: 2026-12-15T05:00:00Z
+    admittedAt: 2026-12-15T05:01:00Z
+  - name: sim-c
+    workloadName: job-sim-c-41b8e
+    namespace: team-data
+    localQueue: batch
+    clusterQueue: batch
+    priority: 10
+    gpus: 8
+    status: admitted
+    flavor: spot
+    createdAt: 2026-12-15T07:00:00Z
+    admittedAt: 2026-12-15T07:01:00Z
+  - name: sim-d
+    workloadName: job-sim-d-9ce27
+    namespace: team-data
+    localQueue: batch
+    clusterQueue: batch
+    priority: 10
+    gpus: 8
+    status: pending
+    createdAt: 2026-12-15T08:35:00Z
+costs:
+  - {date: 2026-12-08T00:00:00Z, namespace: team-data, gpuCost: 1728, cpuCost: 144, ramCost: 72, storageCost: 24, networkCost: 3}
+  - {date: 2026-12-08T00:00:00Z, namespace: team-media, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-08T00:00:00Z, namespace: __idle__, gpuCost: 1728, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-09T00:00:00Z, namespace: team-data, gpuCost: 1728, cpuCost: 144, ramCost: 72, storageCost: 24, networkCost: 3}
+  - {date: 2026-12-09T00:00:00Z, namespace: team-media, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-09T00:00:00Z, namespace: __idle__, gpuCost: 1728, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-10T00:00:00Z, namespace: team-data, gpuCost: 1728, cpuCost: 144, ramCost: 72, storageCost: 24, networkCost: 3}
+  - {date: 2026-12-10T00:00:00Z, namespace: team-media, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-10T00:00:00Z, namespace: __idle__, gpuCost: 1728, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-11T00:00:00Z, namespace: team-data, gpuCost: 1728, cpuCost: 144, ramCost: 72, storageCost: 24, networkCost: 3}
+  - {date: 2026-12-11T00:00:00Z, namespace: team-media, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-11T00:00:00Z, namespace: __idle__, gpuCost: 1728, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-12T00:00:00Z, namespace: team-data, gpuCost: 1728, cpuCost: 144, ramCost: 72, storageCost: 24, networkCost: 3}
+  - {date: 2026-12-12T00:00:00Z, namespace: team-media, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-12T00:00:00Z, namespace: __idle__, gpuCost: 1728, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-13T00:00:00Z, namespace: team-data, gpuCost: 1728, cpuCost: 144, ramCost: 72, storageCost: 24, networkCost: 3}
+  - {date: 2026-12-13T00:00:00Z, namespace: team-media, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-13T00:00:00Z, namespace: __idle__, gpuCost: 1728, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-14T00:00:00Z, namespace: team-data, gpuCost: 1728, cpuCost: 144, ramCost: 72, storageCost: 24, networkCost: 3}
+  - {date: 2026-12-14T00:00:00Z, namespace: team-media, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-14T00:00:00Z, namespace: __idle__, gpuCost: 1728, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+gpuUsage:
+  - {namespace: team-media, workload: render-a, pool: gpu-spot, gpus: 16, avgUtilPercent: 80, avgMemoryUsedPercent: 66}
+  - {namespace: team-data, workload: etl-b, pool: gpu-spot, gpus: 16, avgUtilPercent: 65, avgMemoryUsedPercent: 52}
+  - {namespace: team-data, workload: sim-c, pool: gpu-spot, gpus: 8, avgUtilPercent: 50, avgMemoryUsedPercent: 44}

@@ -15,9 +15,10 @@ Rules:
 | A node pool has NotReady nodes | medium | get_nodepool_status |
 
 A card's health is the worst item's severity: attention for high, warning for
-medium, ok for none. A tool that fails makes the card unknown. A tool whose data
-the cluster's backend does not offer yet (cost, utilisation and spot history on
-kube) is skipped and listed in notCovered, so a gap is shown rather than hidden.
+medium, ok for none. A tool that fails makes the card unknown. A tool that
+list_clusters names in the cluster's unavailableTools (cost, utilisation and spot
+history on kube today) is not called and is listed in notCovered, so a gap is
+shown rather than hidden.
 """
 
 import asyncio
@@ -36,10 +37,6 @@ from hpc_ops.mcp_tools import McpTools, ToolOutput
 
 PENDING_HIGH_MINUTES = 120
 DEFAULT_INTERVAL_SECONDS = 300.0
-
-# The kube backend's errors for data it does not read yet end with this text
-# (mcp-server/internal/backend/kube: ErrNotAvailable).
-NOT_AVAILABLE_TEXT = "not available from the"
 
 QUEUE = "get_job_queue"
 UTILIZATION = "get_gpu_utilization"
@@ -238,17 +235,18 @@ _RULES: dict[str, Callable[[str, dict[str, Any]], list[AttentionItem]]] = {
 def evaluate(
     info: dict[str, Any], outputs: dict[str, ToolOutput]
 ) -> tuple[ClusterCard, list[AttentionItem]]:
-    """Apply the rules to one cluster's tool outputs. info is its list_clusters entry."""
+    """Apply the rules to one cluster's tool outputs. info is its list_clusters entry.
+
+    outputs holds the tools in covered_tools(info); a missing one counts as failed.
+    """
     cluster = info["name"]
     parsed: dict[str, dict[str, Any]] = {}
-    not_covered: list[str] = []
+    not_covered = [tool for tool in SWEEP_TOOLS if tool not in covered_tools(info)]
     failed: list[str] = []
-    for tool in SWEEP_TOOLS:
+    for tool in covered_tools(info):
         output = outputs.get(tool)
-        if output is None:
+        if output is None or output.is_error:
             failed.append(tool)
-        elif output.is_error:
-            (not_covered if NOT_AVAILABLE_TEXT in output.text else failed).append(tool)
         else:
             try:
                 parsed[tool] = json.loads(output.text)
@@ -291,14 +289,16 @@ async def sweep(
     start = time.perf_counter()
     with _tracer.start_as_current_span("hpc_ops.sweep") as span:
         span.set_attribute("hpc_ops.sweep.clusters", len(clusters))
-        calls = [
-            tools.call(tool, {"cluster": info["name"]}) for info in clusters for tool in SWEEP_TOOLS
-        ]
-        results = await asyncio.gather(*calls)
+        plan = [(info, tool) for info in clusters for tool in covered_tools(info)]
+        results = await asyncio.gather(
+            *(tools.call(tool, {"cluster": info["name"]}) for info, tool in plan)
+        )
+        outputs: dict[str, dict[str, ToolOutput]] = {info["name"]: {} for info in clusters}
+        for (info, tool), output in zip(plan, results, strict=True):
+            outputs[info["name"]][tool] = output
         cards, items = [], []
-        for index, info in enumerate(clusters):
-            batch = results[index * len(SWEEP_TOOLS) : (index + 1) * len(SWEEP_TOOLS)]
-            card, found = evaluate(info, dict(zip(SWEEP_TOOLS, batch, strict=True)))
+        for info in clusters:
+            card, found = evaluate(info, outputs[info["name"]])
             cards.append(card)
             items += found
         items.sort(key=lambda item: (_SEVERITY_ORDER[item.severity], item.cluster, item.id))
@@ -309,6 +309,12 @@ async def sweep(
         clusters=tuple(cards),
         attention=tuple(items),
     )
+
+
+def covered_tools(info: dict[str, Any]) -> tuple[str, ...]:
+    """The sweep tools that list_clusters does not name as unavailable for a cluster."""
+    unavailable = set(info.get("unavailableTools", ()))
+    return tuple(tool for tool in SWEEP_TOOLS if tool not in unavailable)
 
 
 async def list_clusters(tools: ToolCaller) -> list[dict[str, Any]]:

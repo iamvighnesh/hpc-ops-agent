@@ -48,6 +48,24 @@ type NotReadyNode struct {
 	GPUAllocated int       `json:"gpuAllocated"`
 }
 
+// Data names a kind of data that a backend might not read yet.
+type Data string
+
+// The kinds of data a backend can lack. Node and pool data is always read.
+const (
+	DataSpotEvictions Data = "spotEvictions"
+	// DataKueue covers ClusterQueues, ResourceFlavors and Workloads.
+	DataKueue    Data = "kueue"
+	DataCost     Data = "cost"
+	DataGPUUsage Data = "gpuUsage"
+)
+
+// Partial is implemented by a Backend that cannot read every kind of data
+// yet. Its methods for the kinds Unavailable lists return an error.
+type Partial interface {
+	Unavailable() []Data
+}
+
 // Backend is the read-only data source behind every tool.
 type Backend interface {
 	// Now is the backend's current time. Tools use it instead of time.Now,

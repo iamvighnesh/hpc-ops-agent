@@ -55,17 +55,17 @@ func main() {
 				log.Fatalf("-%s cannot be combined with -clusters; set it in the clusters file", name)
 			}
 		}
-		reg, err = registryFromFile(*clustersFile)
+		reg, err = registryFromFile(*clustersFile, *allow)
 	} else {
 		reg, err = singleCluster(*source, *scenario, *kubeconfig, kube.Options{ClusterName: *clusterName, PoolLabel: *poolLabel})
+		if err == nil && *allow != "" {
+			if reg, err = reg.Allow(strings.Split(*allow, ",")); err != nil {
+				err = fmt.Errorf("-allow-clusters: %w", err)
+			}
+		}
 	}
 	if err != nil {
 		log.Fatal(err)
-	}
-	if *allow != "" {
-		if reg, err = reg.Allow(strings.Split(*allow, ",")); err != nil {
-			log.Fatalf("-allow-clusters: %v", err)
-		}
 	}
 
 	shutdown, err := telemetry.Setup(ctx, version)
@@ -121,11 +121,18 @@ func singleCluster(source, scenario, kubeconfig string, opts kube.Options) (*clu
 	}
 }
 
-// registryFromFile builds a backend for every cluster in a clusters file.
-func registryFromFile(path string) (*clusters.Registry, error) {
+// registryFromFile builds a backend for every cluster in a clusters file, or
+// only for the clusters in allow (comma-separated) when it is not empty, so a
+// scoped server never loads credentials for a cluster outside its scope.
+func registryFromFile(path, allow string) (*clusters.Registry, error) {
 	entries, err := clusters.Load(path)
 	if err != nil {
 		return nil, err
+	}
+	if allow != "" {
+		if entries, err = clusters.Select(entries, strings.Split(allow, ",")); err != nil {
+			return nil, fmt.Errorf("-allow-clusters: %w", err)
+		}
 	}
 	cs := make([]clusters.Cluster, 0, len(entries))
 	for _, e := range entries {

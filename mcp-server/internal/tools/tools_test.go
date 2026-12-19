@@ -3,13 +3,16 @@ package tools_test
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/kube"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 )
@@ -147,9 +150,49 @@ func TestListClusters(t *testing.T) {
 		t.Fatalf("CallTool err %v, IsError %v", err, res != nil && res.IsError)
 	}
 	got := decode[tools.ListClustersOutput](t, res)
-	want := []clusters.Info{{Name: testCluster, Source: "fake", Simulated: true}}
-	if !slices.Equal(got.Clusters, want) {
+	want := []tools.ClusterInfo{{Info: clusters.Info{Name: testCluster, Source: "fake", Simulated: true}}}
+	if !reflect.DeepEqual(got.Clusters, want) {
 		t.Errorf("clusters = %+v, want %+v", got.Clusters, want)
+	}
+}
+
+// TestUnavailableToolsMatchWhatTheBackendServes checks list_clusters against
+// real calls: on a kube backend without Kueue, every tool it lists as
+// unavailable fails with a not-available error, and every other tool works.
+func TestUnavailableToolsMatchWhatTheBackendServes(t *testing.T) {
+	ctx := context.Background()
+	session := connect(t, kube.New(k8sfake.NewClientset(), nil, kube.Options{}))
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "list_clusters"})
+	if err != nil || res.IsError {
+		t.Fatalf("CallTool err %v, IsError %v", err, res != nil && res.IsError)
+	}
+	got := decode[tools.ListClustersOutput](t, res).Clusters[0].UnavailableTools
+	want := []string{"get_cost_summary", "get_gpu_utilization", "get_job_queue", "get_spot_eviction_risk"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("unavailableTools = %v, want %v", got, want)
+	}
+
+	listed, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	for _, tool := range listed.Tools {
+		if tool.Name == "list_clusters" {
+			continue
+		}
+		t.Run(tool.Name, func(t *testing.T) {
+			res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool.Name, Arguments: withCluster(nil)})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			unavailable := slices.Contains(got, tool.Name)
+			if res.IsError != unavailable {
+				t.Fatalf("IsError = %v, want %v (%s)", res.IsError, unavailable, text(t, res))
+			}
+			if unavailable && !strings.Contains(text(t, res), kube.ErrNotAvailable.Error()) {
+				t.Errorf("error %q does not say the data is not available", text(t, res))
+			}
+		})
 	}
 }
 

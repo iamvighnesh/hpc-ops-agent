@@ -92,15 +92,10 @@ def test_pending_rule_starts_at_two_hours() -> None:
 
 
 def test_tools_the_backend_does_not_offer_are_listed_not_counted_as_failures() -> None:
-    not_available = ToolOutput("GPU usage metrics: not available from the kube backend yet", True)
-    outputs = {
-        QUEUE: _ok(_queue(30)),
-        UTILIZATION: not_available,
-        SPOT_RISK: ToolOutput("spot evictions: not available from the kube backend yet", True),
-        NODEPOOLS: _ok(_pools(not_ready=1)),
-    }
+    kube = {**KUBE, "unavailableTools": ["get_cost_summary", UTILIZATION, SPOT_RISK]}
+    outputs = {QUEUE: _ok(_queue(30)), NODEPOOLS: _ok(_pools(not_ready=1))}
 
-    card, items = evaluate(KUBE, outputs)
+    card, items = evaluate(kube, outputs)
 
     assert card.health == "warning"
     assert card.not_covered == (UTILIZATION, SPOT_RISK)
@@ -139,6 +134,26 @@ def test_a_cluster_with_no_findings_is_ok() -> None:
     assert (card.health, items) == ("ok", [])
 
 
+class _RecordingTools:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> ToolOutput:
+        self.calls.append((name, arguments["cluster"]))
+        return ToolOutput("not called in this test", True)
+
+
+@pytest.mark.anyio
+async def test_sweep_skips_tools_a_cluster_lists_as_unavailable() -> None:
+    tools = _RecordingTools()
+    kube = {**KUBE, "unavailableTools": [UTILIZATION, SPOT_RISK, QUEUE]}
+
+    snapshot = await sweep(tools, [kube], now=lambda: NOW)
+
+    assert tools.calls == [(NODEPOOLS, "kind-hpc-ops")]
+    assert snapshot.clusters[0].not_covered == (QUEUE, UTILIZATION, SPOT_RISK)
+
+
 @pytest.mark.anyio
 async def test_sweeper_publishes_a_snapshot_at_start(server_binary: Path) -> None:
     sweeper = FleetSweeper(str(server_binary), ("-backend", "fake"), interval_seconds=3600)
@@ -170,3 +185,27 @@ async def test_sweeper_records_the_error_and_keeps_running(tmp_path: Path) -> No
 
     assert sweeper.snapshot is None
     assert sweeper.last_error is not None
+
+
+FLEET_FILE = Path(__file__).resolve().parents[2] / "mcp-server" / "fleet.example.yaml"
+
+
+@pytest.mark.anyio
+async def test_the_example_fleet_shows_every_health_state(server_binary: Path) -> None:
+    async with McpTools(str(server_binary), ("-clusters", str(FLEET_FILE))) as tools:
+        snapshot = await sweep(tools, await list_clusters(tools), now=lambda: NOW)
+
+    assert [(card.name, card.health) for card in snapshot.clusters] == [
+        ("train-uksouth", "attention"),
+        ("research-eastus", "attention"),
+        ("batch-northeurope", "warning"),
+        ("infer-westeurope", "warning"),
+        ("dev-uksouth", "ok"),
+    ]
+    high = [item.id for item in snapshot.attention if item.severity == "high"]
+    assert high == [
+        "research-eastus:pending:team-research/sweep-a",
+        "research-eastus:pending:team-research/sweep-b",
+        "train-uksouth:pending:team-research/rl-sweep-1",
+    ]
+    assert len(snapshot.attention) == 10

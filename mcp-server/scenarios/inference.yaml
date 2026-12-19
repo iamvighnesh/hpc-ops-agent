@@ -1,0 +1,105 @@
+# Inference scenario: a serving cluster where two deployments use little of their GPUs.
+# All values are illustrative test data, not measurements.
+name: inference
+description: An on-demand inference cluster with two underused deployments and no queue or node problems.
+asOf: 2026-12-15T09:00:00Z
+nodePools:
+  - name: system
+    instanceType: Standard_D4s_v5
+    spot: false
+    nodes: 2
+    readyNodes: 2
+    gpuCapacity: 0
+    gpuAllocated: 0
+  - name: gpu-ondemand
+    instanceType: Standard_ND96isr_H100_v5
+    spot: false
+    nodes: 4
+    readyNodes: 4
+    gpuCapacity: 32
+    gpuAllocated: 28
+cluster:
+  name: inference
+  kubernetesVersion: v1.33.1
+  nodeCount: 6
+  pools:
+    - name: system
+      nodeCount: 2
+      gpus: 0
+      spot: false
+    - name: gpu-ondemand
+      nodeCount: 4
+      gpus: 32
+      spot: false
+spotEvictions: []
+clusterQueues:
+  - name: serving
+    gpuQuota: 32
+    queueingStrategy: BestEffortFIFO
+    withinQueuePreemption: Never
+    flavors:
+      - {name: ondemand, gpuQuota: 32}
+resourceFlavors:
+  - name: ondemand
+    nodeLabels: {karpenter.sh/capacity-type: on-demand}
+    nodePools: [gpu-ondemand]
+workloads:
+  - name: chat-large
+    workloadName: job-chat-large-a71b9
+    namespace: team-serving
+    localQueue: serving
+    clusterQueue: serving
+    priority: 200
+    gpus: 16
+    status: admitted
+    flavor: ondemand
+    createdAt: 2026-12-13T09:00:00Z
+    admittedAt: 2026-12-13T09:01:00Z
+  - name: embed-batch
+    workloadName: job-embed-batch-5c2d8
+    namespace: team-search
+    localQueue: serving
+    clusterQueue: serving
+    priority: 100
+    gpus: 8
+    status: admitted
+    flavor: ondemand
+    createdAt: 2026-12-14T09:00:00Z
+    admittedAt: 2026-12-14T09:01:00Z
+  - name: rerank
+    workloadName: job-rerank-e94f0
+    namespace: team-search
+    localQueue: serving
+    clusterQueue: serving
+    priority: 100
+    gpus: 4
+    status: admitted
+    flavor: ondemand
+    createdAt: 2026-12-14T21:00:00Z
+    admittedAt: 2026-12-14T21:01:00Z
+costs:
+  - {date: 2026-12-08T00:00:00Z, namespace: team-search, gpuCost: 864, cpuCost: 72, ramCost: 36, storageCost: 12, networkCost: 1}
+  - {date: 2026-12-08T00:00:00Z, namespace: team-serving, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-08T00:00:00Z, namespace: __idle__, gpuCost: 288, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-09T00:00:00Z, namespace: team-search, gpuCost: 864, cpuCost: 72, ramCost: 36, storageCost: 12, networkCost: 1}
+  - {date: 2026-12-09T00:00:00Z, namespace: team-serving, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-09T00:00:00Z, namespace: __idle__, gpuCost: 288, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-10T00:00:00Z, namespace: team-search, gpuCost: 864, cpuCost: 72, ramCost: 36, storageCost: 12, networkCost: 1}
+  - {date: 2026-12-10T00:00:00Z, namespace: team-serving, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-10T00:00:00Z, namespace: __idle__, gpuCost: 288, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-11T00:00:00Z, namespace: team-search, gpuCost: 864, cpuCost: 72, ramCost: 36, storageCost: 12, networkCost: 1}
+  - {date: 2026-12-11T00:00:00Z, namespace: team-serving, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-11T00:00:00Z, namespace: __idle__, gpuCost: 288, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-12T00:00:00Z, namespace: team-search, gpuCost: 864, cpuCost: 72, ramCost: 36, storageCost: 12, networkCost: 1}
+  - {date: 2026-12-12T00:00:00Z, namespace: team-serving, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-12T00:00:00Z, namespace: __idle__, gpuCost: 288, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-13T00:00:00Z, namespace: team-search, gpuCost: 864, cpuCost: 72, ramCost: 36, storageCost: 12, networkCost: 1}
+  - {date: 2026-12-13T00:00:00Z, namespace: team-serving, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-13T00:00:00Z, namespace: __idle__, gpuCost: 288, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+  - {date: 2026-12-14T00:00:00Z, namespace: team-search, gpuCost: 864, cpuCost: 72, ramCost: 36, storageCost: 12, networkCost: 1}
+  - {date: 2026-12-14T00:00:00Z, namespace: team-serving, gpuCost: 1152, cpuCost: 96, ramCost: 48, storageCost: 16, networkCost: 2}
+  - {date: 2026-12-14T00:00:00Z, namespace: __idle__, gpuCost: 288, cpuCost: 20, ramCost: 10, storageCost: 0, networkCost: 0}
+gpuUsage:
+  - {namespace: team-serving, workload: chat-large, pool: gpu-ondemand, gpus: 16, avgUtilPercent: 78, avgMemoryUsedPercent: 81}
+  - {namespace: team-search, workload: embed-batch, pool: gpu-ondemand, gpus: 8, avgUtilPercent: 22, avgMemoryUsedPercent: 35}
+  - {namespace: team-search, workload: rerank, pool: gpu-ondemand, gpus: 4, avgUtilPercent: 18, avgMemoryUsedPercent: 30}

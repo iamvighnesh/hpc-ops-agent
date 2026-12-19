@@ -28,11 +28,11 @@ uv sync
 uv run pytest
 ```
 
-The MCP server reads a simulated scenario by default. With `-backend kube` it reads the cluster in the current kubeconfig context instead: nodes are grouped into pools by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), GPUs are the `nvidia.com/gpu` resource, and the job queue comes from Kueue's `v1beta2` ClusterQueues, LocalQueues, Workloads and ResourceFlavors, with each flavor's free GPUs counted on the Ready nodes that carry its node labels. Cost, GPU utilisation and spot eviction data are not read from a cluster yet, so those tools return an error in kube mode.
+The MCP server reads a simulated scenario by default. With `-backend kube` it reads the cluster in the current kubeconfig context instead: nodes are grouped into pools by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), GPUs are the `nvidia.com/gpu` resource, and the job queue comes from Kueue's `v1beta2` ClusterQueues, LocalQueues, Workloads and ResourceFlavors, with each flavor's free GPUs counted on the Ready nodes that carry its node labels. Cost, GPU utilisation and spot eviction data are not read from a cluster yet, so those tools return an error in kube mode, and `list_clusters` names them in the cluster's `unavailableTools`.
 
 ### Several clusters
 
-One server can read several clusters ([ADR 0003](docs/adr/0003-multi-cluster-and-sweep.md)). Every tool except `list_clusters` takes a required `cluster` argument and names the cluster in its output. The single-cluster flags above describe one cluster: a fake one is named after its scenario, such as `scenario-default`, and a kube one after `-cluster-name` or the kubeconfig context. For more, list them in a file and pass `-clusters`; [clusters.example.yaml](mcp-server/clusters.example.yaml) shows the fields. `-allow-clusters a,b` serves only the named clusters, so a question's scope is enforced by the server.
+One server can read several clusters ([ADR 0003](docs/adr/0003-multi-cluster-and-sweep.md)). Every tool except `list_clusters` takes a required `cluster` argument and names the cluster in its output. The single-cluster flags above describe one cluster: a fake one is named after its scenario, such as `scenario-default`, and a kube one after `-cluster-name` or the kubeconfig context. For more, list them in a file and pass `-clusters`; [clusters.example.yaml](mcp-server/clusters.example.yaml) shows the fields. `-allow-clusters a,b` serves only the named clusters and builds backends for those alone, so a question's scope is enforced by the server and a cluster outside it needs no credentials.
 
 ```bash
 cd mcp-server
@@ -40,13 +40,15 @@ go build -o bin/hpc-ops-mcp ./cmd/server
 ./bin/hpc-ops-mcp -clusters clusters.example.yaml -allow-clusters scenario-default
 ```
 
-The agent passes a clusters file to its server with `--clusters FILE`, which replaces `--backend`, `--scenario` and the kube flags. `--cluster NAME`, repeatable, scopes one question: the agent starts its server with `-allow-clusters`, and the run record stores the scope in `settings.clusters` (`null` means every cluster). The example file includes the `kind-hpc-ops` cluster from `make up`: the server builds every listed cluster's backend at start, even one outside the scope, and exits if a kubeconfig context is missing, so run `make up` first or copy the file without that entry.
+The agent passes a clusters file to its server with `--clusters FILE`, which replaces `--backend`, `--scenario` and the kube flags. `--cluster NAME`, repeatable, scopes one question: the agent starts its server with `-allow-clusters`, and the run record stores the scope in `settings.clusters` (`null` means every cluster). The example file includes the `kind-hpc-ops` cluster from `make up`, so serving the whole file needs that cluster; a question scoped to `scenario-default` does not.
 
 ```bash
 cd agent
 uv run hpc-ops ask "Where are we wasting GPU money?" \
   --clusters ../mcp-server/clusters.example.yaml --cluster scenario-default
 ```
+
+A simulated five-cluster fleet needs no credentials: [fleet.example.yaml](mcp-server/fleet.example.yaml) serves the embedded scenarios `default`, `backlog`, `spot-storm`, `inference` and `quiet` under cluster names with Azure regions. Each scenario exercises different sweep rules, so the fleet shows every health state.
 
 ### HTTP API
 
@@ -74,9 +76,9 @@ Each item carries a suggested question for `POST /api/ask`, scoped to its cluste
 
 ```bash
 cd agent
-uv run hpc-ops serve --clusters ../mcp-server/clusters.example.yaml
+uv run hpc-ops serve --clusters ../mcp-server/fleet.example.yaml
 curl -N localhost:8000/api/ask -H 'content-type: application/json' \
-  -d '{"question": "Why is rl-sweep-1 still pending?", "clusters": ["scenario-default"]}'
+  -d '{"question": "Why is rl-sweep-1 still pending?", "clusters": ["train-uksouth"]}'
 ```
 
 ### Local cluster

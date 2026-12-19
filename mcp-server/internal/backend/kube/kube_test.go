@@ -3,6 +3,7 @@ package kube
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/version"
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	kueuefake "sigs.k8s.io/kueue/client-go/clientset/versioned/fake"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 )
@@ -268,6 +270,17 @@ func TestSourcesOutsideTheAPIServerAreNotAvailable(t *testing.T) {
 		if !errors.Is(err, ErrNotAvailable) {
 			t.Errorf("%s error = %v, want ErrNotAvailable", name, err)
 		}
+	}
+}
+
+func TestUnavailableListsWhatTheBackendDoesNotRead(t *testing.T) {
+	withoutKueue := []backend.Data{backend.DataSpotEvictions, backend.DataCost, backend.DataGPUUsage, backend.DataKueue}
+	if got := New(fake.NewClientset(), nil, Options{}).Unavailable(); !slices.Equal(got, withoutKueue) {
+		t.Errorf("Unavailable() without Kueue = %v, want %v", got, withoutKueue)
+	}
+	withKueue := New(fake.NewClientset(), kueuefake.NewClientset(), Options{}).Unavailable()
+	if slices.Contains(withKueue, backend.DataKueue) {
+		t.Errorf("Unavailable() with a Kueue client = %v, want no %q", withKueue, backend.DataKueue)
 	}
 }
 
