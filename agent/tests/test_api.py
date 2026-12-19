@@ -13,6 +13,9 @@ from hpc_ops.model import FakeModel, ModelClient
 from hpc_ops.run_record import RunSettings
 from hpc_ops.service import AskConfig
 
+# The one cluster the server serves when started with -backend fake -scenario default.
+CLUSTER = {"cluster": "scenario-default"}
+
 SETTINGS = RunSettings(model="fake", effort="high", max_turns=10)
 
 
@@ -50,7 +53,7 @@ def test_health_reports_the_settings(tmp_path: Path) -> None:
 def test_ask_streams_run_tool_and_answer_events_and_records_the_run(
     server_binary: Path, tmp_path: Path
 ) -> None:
-    call = ToolCall("call_1", "get_job_queue", {})
+    call = ToolCall("call_1", "get_job_queue", CLUSTER)
     replies = [
         AssistantMessage("", (call,), "tool_use", Usage(100, 20)),
         AssistantMessage("rl-sweep-1 waits on quota.", usage=Usage(200, 40)),
@@ -69,7 +72,7 @@ def test_ask_streams_run_tool_and_answer_events_and_records_the_run(
     assert tool == {
         "agent": "hpc-ops",
         "name": "get_job_queue",
-        "arguments": {},
+        "arguments": CLUSTER,
         "isError": False,
     }
     assert answer["answer"] == "rl-sweep-1 waits on quota."
@@ -81,7 +84,7 @@ def test_ask_streams_run_tool_and_answer_events_and_records_the_run(
 
 def test_ask_in_multi_mode_names_the_subagent_on_tool_events(server_binary: Path) -> None:
     delegate = ToolCall("call_1", "ask_workload_and_cost", {"question": "Why?"})
-    queue = ToolCall("call_2", "get_job_queue", {})
+    queue = ToolCall("call_2", "get_job_queue", CLUSTER)
     replies = [
         AssistantMessage("", (delegate,), "tool_use", Usage(100, 20)),
         AssistantMessage("", (queue,), "tool_use", Usage(50, 10)),

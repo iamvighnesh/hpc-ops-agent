@@ -30,7 +30,7 @@ func TestGetCostSummary(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			session := connect(t, defaultBackend(t))
-			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_cost_summary", Arguments: tc.args})
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_cost_summary", Arguments: withCluster(tc.args)})
 			if err != nil {
 				t.Fatalf("CallTool: %v", err)
 			}
@@ -66,7 +66,7 @@ func TestGetCostSummary(t *testing.T) {
 
 func TestGetCostSummaryBackendError(t *testing.T) {
 	session := connect(t, failingBackend{})
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_cost_summary"})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_cost_summary", Arguments: withCluster(nil)})
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}

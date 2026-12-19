@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
 )
 
 const (
@@ -22,6 +23,7 @@ const (
 
 // SpotEvictionRiskInput sets the look-back window.
 type SpotEvictionRiskInput struct {
+	ClusterArg
 	WindowHours int `json:"windowHours,omitempty" jsonschema:"look-back window in hours, 1 to 168; omit for 24"`
 }
 
@@ -36,19 +38,20 @@ type SpotPoolRisk struct {
 
 // SpotEvictionRiskOutput lists every spot pool with its risk.
 type SpotEvictionRiskOutput struct {
+	ClusterField
 	AsOf        time.Time      `json:"asOf"`
 	WindowHours int            `json:"windowHours"`
 	Pools       []SpotPoolRisk `json:"pools"`
 }
 
-func addSpotEvictionRisk(s *mcp.Server, b backend.Backend) {
+func addSpotEvictionRisk(s *mcp.Server, reg *clusters.Registry) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_spot_eviction_risk",
 		Description: "Estimate eviction risk for each spot node pool from recent evictions. " +
 			"Returns evictions in the window, evictions per node (evictionRate) and a risk band: " +
 			"low below 0.10, medium below 0.30, high otherwise. Window defaults to 24 hours.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, spotEvictionRiskHandler(b))
+	}, forCluster(reg, spotEvictionRiskHandler))
 }
 
 func spotEvictionRiskHandler(b backend.Backend) mcp.ToolHandlerFor[SpotEvictionRiskInput, SpotEvictionRiskOutput] {

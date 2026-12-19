@@ -3,9 +3,15 @@ package tools_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 )
 
 // TestToolMetadata guards what the model reads: every tool needs a
@@ -50,10 +56,10 @@ func TestToolMetadata(t *testing.T) {
 	}
 }
 
-// TestToolsCallableWithoutArguments checks that every parameter is optional.
-// A missing omitempty makes a parameter required, and the SDK then rejects
-// a call without it before the handler runs.
-func TestToolsCallableWithoutArguments(t *testing.T) {
+// TestToolsCallableWithOnlyCluster checks that cluster is the only required
+// parameter. A missing omitempty makes another parameter required, and the
+// SDK then rejects a call without it before the handler runs.
+func TestToolsCallableWithOnlyCluster(t *testing.T) {
 	session := connect(t, defaultBackend(t))
 	res, err := session.ListTools(context.Background(), nil)
 	if err != nil {
@@ -61,7 +67,11 @@ func TestToolsCallableWithoutArguments(t *testing.T) {
 	}
 	for _, tool := range res.Tools {
 		t.Run(tool.Name, func(t *testing.T) {
-			got, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool.Name})
+			args := withCluster(nil)
+			if tool.Name == "list_clusters" {
+				args = nil
+			}
+			got, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool.Name, Arguments: args})
 			if err != nil {
 				t.Fatalf("CallTool: %v", err)
 			}
@@ -70,4 +80,87 @@ func TestToolsCallableWithoutArguments(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestClusterToolsNeedACluster checks that every tool but list_clusters
+// rejects a call without a cluster, and names the known clusters when the
+// cluster is unknown.
+func TestClusterToolsNeedACluster(t *testing.T) {
+	session := connect(t, defaultBackend(t))
+	res, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	for _, tool := range res.Tools {
+		if tool.Name == "list_clusters" {
+			continue
+		}
+		t.Run(tool.Name, func(t *testing.T) {
+			missing, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool.Name})
+			if err == nil && !missing.IsError {
+				t.Error("call without cluster succeeded, want an error")
+			}
+			unknown, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+				Name:      tool.Name,
+				Arguments: map[string]any{"cluster": "no-such-cluster"},
+			})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			if !unknown.IsError || !strings.Contains(text(t, unknown), testCluster) {
+				t.Errorf("unknown cluster: IsError = %v, text %q; want an error naming %s", unknown.IsError, text(t, unknown), testCluster)
+			}
+		})
+	}
+}
+
+// TestToolsReadTheNamedCluster serves two clusters with different data and
+// checks that each call reads, and names, the cluster it asked for.
+func TestToolsReadTheNamedCluster(t *testing.T) {
+	reg, err := clusters.NewRegistry(
+		clusters.Cluster{Info: clusters.Info{Name: "busy", Source: "fake", Simulated: true}, Backend: defaultBackend(t)},
+		clusters.Cluster{Info: clusters.Info{Name: "empty", Source: "fake", Simulated: true}, Backend: &fake.Backend{}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := connectRegistry(t, reg)
+	for name, wantNodes := range map[string]int{"busy": 12, "empty": 0} {
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "get_cluster_summary",
+			Arguments: map[string]any{"cluster": name},
+		})
+		if err != nil || res.IsError {
+			t.Fatalf("%s: CallTool err %v, IsError %v", name, err, res != nil && res.IsError)
+		}
+		got := decode[tools.ClusterSummaryOutput](t, res)
+		if got.Cluster != name || got.NodeCount != wantNodes {
+			t.Errorf("got cluster %q with %d nodes, want %q with %d", got.Cluster, got.NodeCount, name, wantNodes)
+		}
+	}
+}
+
+func TestListClusters(t *testing.T) {
+	session := connect(t, defaultBackend(t))
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_clusters"})
+	if err != nil || res.IsError {
+		t.Fatalf("CallTool err %v, IsError %v", err, res != nil && res.IsError)
+	}
+	got := decode[tools.ListClustersOutput](t, res)
+	want := []clusters.Info{{Name: testCluster, Source: "fake", Simulated: true}}
+	if !slices.Equal(got.Clusters, want) {
+		t.Errorf("clusters = %+v, want %+v", got.Clusters, want)
+	}
+}
+
+// text returns the text content of a tool result.
+func text(t *testing.T, res *mcp.CallToolResult) string {
+	t.Helper()
+	var b strings.Builder
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			b.WriteString(tc.Text)
+		}
+	}
+	return b.String()
 }

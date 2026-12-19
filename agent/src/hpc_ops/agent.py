@@ -46,9 +46,19 @@ numbers: free quota alone does not start pods. Stopping a workload frees quota a
 GPUs in its own flavor only. The tools do not show whether each pod fits on a single node:
 when an answer depends on it, say it is an assumption in the same sentence."""
 
+# Shared with the specialists' prompt: one server serves several clusters, and every
+# tool but list_clusters reads the one its cluster argument names.
+CLUSTER_RULES = """\
+Every tool except list_clusters reads one cluster, named by its cluster argument. Unless
+the question or an earlier tool result already names the clusters, call list_clusters
+first; when the question names no cluster, check every listed cluster. Name the cluster
+next to every figure, and never add up figures from different clusters as if they shared
+a queue or a pool. A cluster with simulated set to true serves made-up data from a
+scenario: say so when the answer is about it."""
+
 SYSTEM_PROMPT = (
     """\
-You are an operations assistant for a Kubernetes cluster that runs HPC and GPU workloads.
+You are an operations assistant for Kubernetes clusters that run HPC and GPU workloads.
 Answer questions about node pool health, spot eviction risk, the Kueue job queue, GPU
 utilisation and cost by calling the read-only tools provided.
 
@@ -72,10 +82,9 @@ the workloads that fit together, the flavor and the sum.
 
 """
     + PLACEMENT_RULES
+    + "\n\n"
+    + CLUSTER_RULES
     + """
-
-The cluster data comes from a simulated scenario. Say so if the question is about a
-real production system.
 
 Format answers in GitHub-flavoured Markdown, chosen to make the answer quick to read:
 - Start with the answer in one or two sentences, then the evidence.

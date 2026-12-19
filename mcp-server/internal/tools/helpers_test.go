@@ -11,6 +11,7 @@ import (
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/scenarios"
 )
@@ -54,12 +55,36 @@ func (failingBackend) GPUUsage(context.Context) ([]backend.GPUUsage, error) {
 	return nil, errUnavailable
 }
 
-// connect starts a server with b and returns a client session talking to it in memory.
+// testCluster is the name connect gives the one cluster it serves.
+const testCluster = "test-cluster"
+
+// withCluster returns args plus the cluster argument every cluster tool needs.
+func withCluster(args map[string]any) map[string]any {
+	out := map[string]any{"cluster": testCluster}
+	for k, v := range args {
+		out[k] = v
+	}
+	return out
+}
+
+// connect starts a server with one cluster, testCluster, read through b,
+// and returns a client session talking to it in memory.
 func connect(t *testing.T, b backend.Backend) *mcp.ClientSession {
+	t.Helper()
+	reg, err := clusters.NewRegistry(clusters.Cluster{Info: clusters.Info{Name: testCluster, Source: "fake", Simulated: true}, Backend: b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return connectRegistry(t, reg)
+}
+
+// connectRegistry starts a server with reg and returns a client session
+// talking to it in memory.
+func connectRegistry(t *testing.T, reg *clusters.Registry) *mcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
-	tools.Register(server, b)
+	tools.Register(server, reg)
 
 	serverT, clientT := mcp.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, serverT, nil); err != nil {

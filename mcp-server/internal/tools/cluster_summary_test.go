@@ -8,6 +8,7 @@ import (
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 )
 
 func TestGetClusterSummary(t *testing.T) {
@@ -26,7 +27,7 @@ func TestGetClusterSummary(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			session := connect(t, tc.backend)
-			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_cluster_summary"})
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_cluster_summary", Arguments: withCluster(nil)})
 			if err != nil {
 				t.Fatalf("CallTool: %v", err)
 			}
@@ -37,7 +38,10 @@ func TestGetClusterSummary(t *testing.T) {
 				return
 			}
 
-			got := decode[backend.ClusterSummary](t, res)
+			got := decode[tools.ClusterSummaryOutput](t, res)
+			if got.Cluster != testCluster {
+				t.Errorf("cluster = %q, want %q", got.Cluster, testCluster)
+			}
 			if got.NodeCount != tc.wantNodes || len(got.Pools) != tc.wantPools {
 				t.Errorf("got %d nodes and %d pools, want %d and %d", got.NodeCount, len(got.Pools), tc.wantNodes, tc.wantPools)
 			}

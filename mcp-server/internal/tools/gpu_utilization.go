@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
 )
 
 // underutilizedPercent flags workloads that hold GPUs but barely use them.
@@ -19,6 +20,7 @@ const underutilizedPercent = 30
 
 // GPUUtilizationInput optionally narrows the result to one namespace.
 type GPUUtilizationInput struct {
+	ClusterArg
 	Namespace string `json:"namespace,omitempty" jsonschema:"namespace to report on; omit for all namespaces"`
 }
 
@@ -36,6 +38,7 @@ type WorkloadGPUUtilization struct {
 
 // GPUUtilizationOutput summarises GPU use, most wasted GPU capacity first.
 type GPUUtilizationOutput struct {
+	ClusterField
 	AsOf                      time.Time                `json:"asOf"`
 	WindowMinutes             int                      `json:"windowMinutes"`
 	AllocatedGPUs             int                      `json:"allocatedGpus"`
@@ -45,7 +48,7 @@ type GPUUtilizationOutput struct {
 	Workloads                 []WorkloadGPUUtilization `json:"workloads"`
 }
 
-func addGPUUtilization(s *mcp.Server, b backend.Backend) {
+func addGPUUtilization(s *mcp.Server, reg *clusters.Registry) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_gpu_utilization",
 		Description: "Return how much of their allocated GPUs each workload actually uses, averaged over the last hour from DCGM metrics: " +
@@ -53,7 +56,7 @@ func addGPUUtilization(s *mcp.Server, b backend.Backend) {
 			"Totals give allocated GPUs, GPU-weighted average utilisation and total idle GPU-equivalents. " +
 			"Workloads are ordered by idle GPU-equivalents, highest first. Pass a namespace to get one namespace.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, gpuUtilizationHandler(b))
+	}, forCluster(reg, gpuUtilizationHandler))
 }
 
 func gpuUtilizationHandler(b backend.Backend) mcp.ToolHandlerFor[GPUUtilizationInput, GPUUtilizationOutput] {

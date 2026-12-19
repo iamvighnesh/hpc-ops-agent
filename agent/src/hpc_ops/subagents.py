@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hpc_ops.agent import (
+    CLUSTER_RULES,
     DEFAULT_MAX_TURNS,
     PLACEMENT_RULES,
     TIME_WINDOW_RULES,
@@ -27,9 +28,10 @@ from hpc_ops.mcp_tools import ToolOutput, ToolSpec
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
 
-_SUBAGENT_RULES = """\
-You are a specialist sub-agent in an operations assistant for a Kubernetes cluster that
-runs HPC and GPU workloads. An orchestrator asks you a question; answer it with the
+_SUBAGENT_RULES = (
+    """\
+You are a specialist sub-agent in an operations assistant for Kubernetes clusters that
+run HPC and GPU workloads. An orchestrator asks you a question; answer it with the
 read-only tools provided. Your report goes to the orchestrator, not to the operator.
 
 Base every claim on tool output and quote the numbers you rely on, with the time window
@@ -40,7 +42,11 @@ part of the question, say so rather than guessing. When a conclusion depends on 
 the tools do not report, state it as an assumption next to the conclusion.
 
 Report in Markdown: the direct answer first, then the evidence as a short list or table.
-Do not give commands or recommendations; the orchestrator decides what to recommend."""
+Do not give commands or recommendations; the orchestrator decides what to recommend.
+
+"""
+    + CLUSTER_RULES
+)
 
 CLUSTER_HEALTH_PROMPT = (
     _SUBAGENT_RULES
@@ -71,7 +77,7 @@ workload alone. Name the workloads that fit together, the flavor and the sum.
 
 ORCHESTRATOR_PROMPT = (
     """\
-You are the orchestrator of an operations assistant for a Kubernetes cluster that runs HPC
+You are the orchestrator of an operations assistant for Kubernetes clusters that run HPC
 and GPU workloads. You have no cluster tools of your own. Two specialists answer questions
 for you, each with its own read-only tools:
 - cluster-health: the cluster summary, node pools, node readiness, free GPUs on ready
@@ -102,8 +108,10 @@ in free GPUs, add up their GPU requests and give the sum.
     + PLACEMENT_RULES
     + """
 
-The cluster data comes from a simulated scenario. Say so if the question is about a
-real production system.
+The specialists read several clusters by name. Name the clusters in each question when the
+operator's question does; otherwise ask about every cluster. Keep the cluster name next to
+every figure from the reports, and never add up figures from different clusters as if they
+shared a queue or a pool. When a report says a cluster's data is simulated, say so.
 
 Format answers in GitHub-flavoured Markdown, chosen to make the answer quick to read:
 - Start with the answer in one or two sentences, then the evidence.
@@ -144,7 +152,9 @@ CLUSTER_HEALTH = SubAgent(
         "its report, with the figures and resource names it is based on."
     ),
     system=CLUSTER_HEALTH_PROMPT,
-    tools=frozenset({"get_cluster_summary", "get_nodepool_status", "get_spot_eviction_risk"}),
+    tools=frozenset(
+        {"list_clusters", "get_cluster_summary", "get_nodepool_status", "get_spot_eviction_risk"}
+    ),
 )
 
 WORKLOAD_AND_COST = SubAgent(
@@ -156,7 +166,7 @@ WORKLOAD_AND_COST = SubAgent(
         "Returns its report, with the figures and resource names it is based on."
     ),
     system=WORKLOAD_AND_COST_PROMPT,
-    tools=frozenset({"get_job_queue", "get_gpu_utilization", "get_cost_summary"}),
+    tools=frozenset({"list_clusters", "get_job_queue", "get_gpu_utilization", "get_cost_summary"}),
 )
 
 SUBAGENTS = (CLUSTER_HEALTH, WORKLOAD_AND_COST)

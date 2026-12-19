@@ -42,8 +42,10 @@ def tool_turn(*calls: ToolCall, stop: StopReason = "tool_use") -> AssistantMessa
     return AssistantMessage(text="", tool_calls=calls, stop=stop)
 
 
-QUEUE_CALL = ToolCall("call_1", "get_job_queue", {"clusterQueue": "gpu-training"})
-COST_CALL = ToolCall("call_2", "get_cost_summary", {})
+QUEUE_CALL = ToolCall(
+    "call_1", "get_job_queue", {"cluster": "scenario-default", "clusterQueue": "gpu-training"}
+)
+COST_CALL = ToolCall("call_2", "get_cost_summary", {"cluster": "scenario-default"})
 QUEUE_OUTPUT = ToolOutput('{"queues": []}')
 COST_OUTPUT = ToolOutput('{"totals": {}}')
 
@@ -64,7 +66,7 @@ async def test_runs_tools_then_returns_the_answer() -> None:
     assert result.outcome == "answered"
     assert result.answer == "rl-sweep-1 waits on quota."
     assert result.turns == 2
-    assert tools.calls == [("get_job_queue", {"clusterQueue": "gpu-training"})]
+    assert tools.calls == [("get_job_queue", QUEUE_CALL.arguments)]
     assert observed == [(QUEUE_CALL, QUEUE_OUTPUT)]
     second = model.requests[1]
     assert second.system == SYSTEM_PROMPT

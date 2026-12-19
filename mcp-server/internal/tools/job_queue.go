@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
 )
 
 // maxListed caps the pending and admitted lists per queue to keep
@@ -19,6 +20,7 @@ const maxListed = 10
 
 // JobQueueInput optionally narrows the result to one ClusterQueue.
 type JobQueueInput struct {
+	ClusterArg
 	ClusterQueue string `json:"clusterQueue,omitempty" jsonschema:"name of one Kueue ClusterQueue; omit to return all queues"`
 }
 
@@ -84,11 +86,12 @@ type ClusterQueueStatus struct {
 
 // JobQueueOutput lists ClusterQueues in backend order.
 type JobQueueOutput struct {
+	ClusterField
 	AsOf   time.Time            `json:"asOf"`
 	Queues []ClusterQueueStatus `json:"queues"`
 }
 
-func addJobQueue(s *mcp.Server, b backend.Backend) {
+func addJobQueue(s *mcp.Server, reg *clusters.Registry) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_job_queue",
 		Description: "Return the Kueue job queue for each ClusterQueue: GPU quota, free GPUs, admitted and pending workloads and GPUs, " +
@@ -107,7 +110,7 @@ func addJobQueue(s *mcp.Server, b backend.Backend) {
 			"name is the owning job; workloadName is the Kueue Workload object for kubectl commands on workloads. " +
 			"Pass a ClusterQueue name to get one queue.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, jobQueueHandler(b))
+	}, forCluster(reg, jobQueueHandler))
 }
 
 func jobQueueHandler(b backend.Backend) mcp.ToolHandlerFor[JobQueueInput, JobQueueOutput] {

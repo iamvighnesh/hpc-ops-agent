@@ -6,7 +6,11 @@ import pytest
 
 from hpc_ops.mcp_tools import McpTools, ServerStartError, server_environment
 
+# The one cluster the server serves when started with -backend fake -scenario default.
+CLUSTER = {"cluster": "scenario-default"}
+
 EXPECTED_TOOLS = {
+    "list_clusters",
     "get_cluster_summary",
     "get_cost_summary",
     "get_gpu_utilization",
@@ -30,7 +34,7 @@ async def test_lists_all_tools_with_descriptions(server_binary: Path) -> None:
 @pytest.mark.anyio
 async def test_call_returns_tool_json(server_binary: Path) -> None:
     async with McpTools(str(server_binary)) as tools:
-        output = await tools.call("get_job_queue", {"clusterQueue": "gpu-training"})
+        output = await tools.call("get_job_queue", {**CLUSTER, "clusterQueue": "gpu-training"})
 
     assert not output.is_error
     queues = json.loads(output.text)["queues"]
@@ -42,8 +46,14 @@ async def test_call_returns_tool_json(server_binary: Path) -> None:
 @pytest.mark.parametrize(
     ("name", "arguments", "message"),
     [
-        ("get_job_queue", {"clusterQueue": "no-such-queue"}, "no-such-queue"),
-        ("get_cost_summary", {"namespace": "team-ml"}, "unexpected additional properties"),
+        ("get_job_queue", {**CLUSTER, "clusterQueue": "no-such-queue"}, "no-such-queue"),
+        (
+            "get_cost_summary",
+            {**CLUSTER, "namespace": "team-ml"},
+            "unexpected additional properties",
+        ),
+        ("get_job_queue", {}, "missing properties"),
+        ("get_job_queue", {"cluster": "no-such-cluster"}, "known clusters: scenario-default"),
         ("no_such_tool", {}, "unknown tool"),
     ],
 )
@@ -83,8 +93,8 @@ async def test_a_server_that_exits_at_start_raises_server_start_error(
 async def test_concurrent_calls_share_one_server_session(server_binary: Path) -> None:
     async with McpTools(str(server_binary)) as tools:
         queue, pools = await asyncio.gather(
-            tools.call("get_job_queue", {}),
-            tools.call("get_nodepool_status", {}),
+            tools.call("get_job_queue", CLUSTER),
+            tools.call("get_nodepool_status", CLUSTER),
         )
 
     assert not queue.is_error and not pools.is_error

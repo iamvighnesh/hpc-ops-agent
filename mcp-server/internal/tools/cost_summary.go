@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
 )
 
 const (
@@ -53,6 +54,7 @@ func (c CostBreakdown) rounded() CostBreakdown {
 
 // CostSummaryInput sets how many whole days to sum.
 type CostSummaryInput struct {
+	ClusterArg
 	WindowDays int `json:"windowDays,omitempty" jsonschema:"number of whole UTC days before today to sum, 1 to 30; omit for 7"`
 }
 
@@ -65,6 +67,7 @@ type NamespaceCost struct {
 
 // CostSummaryOutput totals the cost over the window, highest namespace first.
 type CostSummaryOutput struct {
+	ClusterField
 	Currency     string    `json:"currency"`
 	From         time.Time `json:"from"`
 	To           time.Time `json:"to"`
@@ -76,7 +79,7 @@ type CostSummaryOutput struct {
 	Namespaces []NamespaceCost `json:"namespaces"`
 }
 
-func addCostSummary(s *mcp.Server, b backend.Backend) {
+func addCostSummary(s *mcp.Server, reg *clusters.Registry) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_cost_summary",
 		Description: "Summarise cluster cost in USD over whole UTC days, from OpenCost-style allocations: " +
@@ -84,7 +87,7 @@ func addCostSummary(s *mcp.Server, b backend.Backend) {
 			"and each namespace's cost split into GPU, CPU, RAM, storage and network, highest first. " +
 			"daysWithData can be lower than windowDays if history is short. Window defaults to 7 days.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, costSummaryHandler(b))
+	}, forCluster(reg, costSummaryHandler))
 }
 
 func costSummaryHandler(b backend.Backend) mcp.ToolHandlerFor[CostSummaryInput, CostSummaryOutput] {

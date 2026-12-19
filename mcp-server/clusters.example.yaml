@@ -1,0 +1,13 @@
+# Clusters the MCP server serves, passed with -clusters. Copy this file,
+# change the entries, and keep kubeconfig paths and contexts out of git if
+# they name real infrastructure. Names must be lowercase letters, digits and
+# hyphens; the agent and the web UI show them as they are.
+clusters:
+  # A simulated cluster from an embedded scenario; no credentials needed.
+  - name: scenario-default
+    backend: fake
+    scenario: default
+  # The local kind cluster that `make up` creates.
+  - name: kind-hpc-ops
+    backend: kube
+    kubeconfigContext: kind-hpc-ops

@@ -18,6 +18,10 @@ contexts:
   context:
     cluster: kind-hpc-ops
     user: kind-hpc-ops
+- name: aks-uksouth-train
+  context:
+    cluster: kind-hpc-ops
+    user: kind-hpc-ops
 users:
 - name: kind-hpc-ops
   user:
@@ -34,7 +38,7 @@ func writeKubeconfig(t *testing.T) string {
 }
 
 func TestNewFromKubeconfigNamesTheClusterAfterTheContext(t *testing.T) {
-	b, err := NewFromKubeconfig(writeKubeconfig(t), Options{})
+	b, err := NewFromKubeconfig(writeKubeconfig(t), "", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +48,7 @@ func TestNewFromKubeconfigNamesTheClusterAfterTheContext(t *testing.T) {
 }
 
 func TestNewFromKubeconfigKeepsAnExplicitClusterName(t *testing.T) {
-	b, err := NewFromKubeconfig(writeKubeconfig(t), Options{ClusterName: "lab"})
+	b, err := NewFromKubeconfig(writeKubeconfig(t), "", Options{ClusterName: "lab"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,8 +57,24 @@ func TestNewFromKubeconfigKeepsAnExplicitClusterName(t *testing.T) {
 	}
 }
 
+func TestNewFromKubeconfigUsesTheNamedContext(t *testing.T) {
+	b, err := NewFromKubeconfig(writeKubeconfig(t), "aks-uksouth-train", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.ClusterName() != "aks-uksouth-train" {
+		t.Errorf("ClusterName() = %q, want aks-uksouth-train", b.ClusterName())
+	}
+}
+
+func TestNewFromKubeconfigFailsOnAnUnknownContext(t *testing.T) {
+	if _, err := NewFromKubeconfig(writeKubeconfig(t), "no-such-context", Options{}); err == nil {
+		t.Error("want an error for an unknown context")
+	}
+}
+
 func TestNewFromKubeconfigFailsOnAMissingFile(t *testing.T) {
-	if _, err := NewFromKubeconfig(filepath.Join(t.TempDir(), "missing"), Options{}); err == nil {
+	if _, err := NewFromKubeconfig(filepath.Join(t.TempDir(), "missing"), "", Options{}); err == nil {
 		t.Error("want an error for a missing kubeconfig")
 	}
 }

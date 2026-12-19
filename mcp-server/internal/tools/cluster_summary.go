@@ -7,25 +7,41 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
 )
 
-// ClusterSummaryInput is empty: the tool reads the cluster the server is connected to.
-type ClusterSummaryInput struct{}
+// ClusterSummaryInput names the cluster to summarise.
+type ClusterSummaryInput struct {
+	ClusterArg
+}
 
-func addClusterSummary(s *mcp.Server, b backend.Backend) {
+// ClusterSummaryOutput is the cluster's overview. The cluster field replaces
+// the backend's own name, which for kube is only the kubeconfig context.
+type ClusterSummaryOutput struct {
+	ClusterField
+	KubernetesVersion string             `json:"kubernetesVersion"`
+	NodeCount         int                `json:"nodeCount"`
+	Pools             []backend.NodePool `json:"pools"`
+}
+
+func addClusterSummary(s *mcp.Server, reg *clusters.Registry) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_cluster_summary",
 		Description: "Return the Kubernetes version, node count and node pools (with GPU count and spot flag) of the cluster.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, clusterSummaryHandler(b))
+	}, forCluster(reg, clusterSummaryHandler))
 }
 
-func clusterSummaryHandler(b backend.Backend) mcp.ToolHandlerFor[ClusterSummaryInput, backend.ClusterSummary] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, _ ClusterSummaryInput) (*mcp.CallToolResult, backend.ClusterSummary, error) {
+func clusterSummaryHandler(b backend.Backend) mcp.ToolHandlerFor[ClusterSummaryInput, ClusterSummaryOutput] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, _ ClusterSummaryInput) (*mcp.CallToolResult, ClusterSummaryOutput, error) {
 		summary, err := b.ClusterSummary(ctx)
 		if err != nil {
-			return nil, backend.ClusterSummary{}, fmt.Errorf("read cluster summary: %w", err)
+			return nil, ClusterSummaryOutput{}, fmt.Errorf("read cluster summary: %w", err)
 		}
-		return nil, summary, nil
+		return nil, ClusterSummaryOutput{
+			KubernetesVersion: summary.KubernetesVersion,
+			NodeCount:         summary.NodeCount,
+			Pools:             summary.Pools,
+		}, nil
 	}
 }

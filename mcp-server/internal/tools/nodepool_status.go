@@ -9,10 +9,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
 )
 
 // NodePoolStatusInput optionally narrows the result to one pool.
 type NodePoolStatusInput struct {
+	ClusterArg
 	Pool string `json:"pool,omitempty" jsonschema:"name of one node pool; omit to return all pools"`
 }
 
@@ -26,11 +28,12 @@ type PoolStatus struct {
 
 // NodePoolStatusOutput wraps the list, because MCP structured output must be a JSON object.
 type NodePoolStatusOutput struct {
+	ClusterField
 	AsOf  time.Time    `json:"asOf"`
 	Pools []PoolStatus `json:"pools"`
 }
 
-func addNodePoolStatus(s *mcp.Server, b backend.Backend) {
+func addNodePoolStatus(s *mcp.Server, reg *clusters.Registry) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_nodepool_status",
 		Description: "Return detailed status for node pools: instance type, spot or on-demand, total and ready nodes, " +
@@ -38,7 +41,7 @@ func addNodePoolStatus(s *mcp.Server, b backend.Backend) {
 			"notReadyNodes lists each node that is not Ready, with its reason, since when, and its GPUs; " +
 			"free GPUs on those nodes are not usable. Pass a pool name to get one pool.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, nodePoolStatusHandler(b))
+	}, forCluster(reg, nodePoolStatusHandler))
 }
 
 func nodePoolStatusHandler(b backend.Backend) mcp.ToolHandlerFor[NodePoolStatusInput, NodePoolStatusOutput] {

@@ -1,6 +1,6 @@
 # Architecture (milestone 1)
 
-Status: milestone 1 is partly built. The table below marks each component as built or planned. The diagram shows multi mode; single mode replaces the orchestrator and sub-agents with one agent that holds all six tools.
+Status: milestone 1 is partly built. The table below marks each component as built or planned. The diagram shows multi mode; single mode replaces the orchestrator and sub-agents with one agent that holds all seven tools.
 
 ![hpc-ops-agent architecture (milestone 1)](images/architecture.svg)
 
@@ -12,7 +12,7 @@ Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed
 | --- | --- | --- | --- |
 | Web UI | TypeScript | Planned | Chat interface with Entra ID sign-in; streams answers over SSE |
 | Agent | Python | Built | `hpc-ops ask` CLI. Single mode: one agent with all MCP tools. Multi mode (`--mode multi`): an orchestrator that delegates to two sub-agents, cluster health, and workload and cost. Tool calls of one model turn run concurrently |
-| MCP server | Go | Built | Six read-only tools behind a `Backend` interface, with a `fake` backend and a `kube` backend |
+| MCP server | Go | Built | Seven read-only tools behind a `Backend` interface, with a `fake` backend and a `kube` backend. One server reads several named clusters (`-clusters`), and every tool but `list_clusters` takes a `cluster` argument |
 | Scenario YAML | YAML | Built | Data for the `fake` backend that makes eval runs and demos repeatable |
 | Local kind cluster | YAML, shell | Built | `make up`: kind, simulated GPU and spot nodes (KWOK), Kueue queues and ResourceFlavors |
 | OpenCost and GPU metrics | | Planned | Cost, GPU utilisation and spot eviction history for the `kube` backend |
@@ -22,6 +22,7 @@ Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed
 
 | Tool | `fake` | `kube` |
 | --- | --- | --- |
+| `list_clusters` | Yes | Yes |
 | `get_cluster_summary` | Yes | Yes |
 | `get_nodepool_status` | Yes | Yes |
 | `get_job_queue` | Yes | Yes, from Kueue ClusterQueues, Workloads and ResourceFlavors |
