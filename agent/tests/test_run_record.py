@@ -76,6 +76,7 @@ def test_record_has_settings_outcome_usage_and_conversation() -> None:
     assert record["settings"] == {
         "model": "claude-opus-5-5",
         "effort": "high",
+        "promptCache": True,
         "backend": "fake",
         "scenario": "default",
         "clusterName": None,
@@ -233,6 +234,7 @@ def test_kube_run_records_backend_and_cluster_name_without_a_scenario() -> None:
     assert record["settings"] == {
         "model": "claude-opus-5-5",
         "effort": "high",
+        "promptCache": True,
         "backend": "kube",
         "scenario": None,
         "clusterName": "kind-hpc-ops",

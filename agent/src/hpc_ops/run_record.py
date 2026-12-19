@@ -51,6 +51,8 @@ class RunSettings:
     model: str
     effort: Effort
     max_turns: int
+    # Whether model requests carried prompt-cache breakpoints.
+    prompt_cache: bool = True
     backend: str = "fake"
     # The fake backend's scenario; None on the kube backend.
     scenario: str | None = "default"
@@ -127,6 +129,7 @@ def build_record(
         "settings": {
             "model": settings.model,
             "effort": settings.effort,
+            "promptCache": settings.prompt_cache,
             "backend": settings.backend,
             "scenario": settings.scenario,
             "clusterName": settings.cluster_name,
