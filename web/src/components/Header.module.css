@@ -114,22 +114,3 @@
   filter: blur(4px);
   transform: scale(0.8);
 }
-
-@media (max-width: 640px) {
-  .header {
-    padding: 10px 12px;
-  }
-  .word {
-    display: none;
-  }
-  .nav {
-    --item: 48px;
-  }
-  .label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
