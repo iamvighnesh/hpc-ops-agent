@@ -21,6 +21,16 @@ for tool in go uv npm curl; do
 done
 [ -f "$ROOT/$CLUSTERS" ] || { echo "dev.sh: no clusters file at $CLUSTERS" >&2; exit 1; }
 
+# Something already listening would answer the readiness check below in place of
+# the new API (which then fails to bind), so the UI would talk to an old server.
+for port in 8000 5173; do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    echo "dev.sh: port $port is already in use, perhaps by an earlier make dev." >&2
+    echo "        Stop it first, for example: lsof -ti tcp:$port | xargs kill" >&2
+    exit 1
+  fi
+done
+
 log "building the MCP server"
 (cd "$ROOT/mcp-server" && go build -o bin/hpc-ops-mcp ./cmd/server)
 export HPC_OPS_MCP_SERVER="$ROOT/mcp-server/bin/hpc-ops-mcp"
