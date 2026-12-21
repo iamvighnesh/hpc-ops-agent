@@ -35,6 +35,7 @@ Tests run in Vitest with jsdom and Testing Library. `src/test/fleet.json` is a r
 - Investigate asks the attention item's own question, scoped to its cluster.
 - Stop closes the stream, which makes the API cancel the run. Nothing is recorded as an answer.
 - Raw HTML in an answer is not rendered. Links open in a new tab.
+- A code block with a kubectl command that has no `--context` carries a warning: kubectl runs it against the current context, which may be a different cluster from the one the answer is about.
 - Mermaid loads only when an answer contains a diagram, and runs with `securityLevel: "strict"`. A diagram that does not parse is shown as its source.
 
 ## Layout
