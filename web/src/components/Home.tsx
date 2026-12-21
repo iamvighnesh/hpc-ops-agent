@@ -11,11 +11,13 @@ export function Home({
   now,
   onAsk,
   onInvestigate,
+  scope,
 }: {
   state: FleetState;
   now: Date;
   onAsk: (question: string) => void;
   onInvestigate: (item: AttentionItem) => void;
+  scope?: { label: string; onOpen: () => void };
 }) {
   return (
     <main className={`${styles.main} view`}>
@@ -26,7 +28,7 @@ export function Home({
         </div>
         {state.kind === "ok" && <Freshness fleet={state.fleet} now={now} />}
       </div>
-      <Body state={state} onAsk={onAsk} onInvestigate={onInvestigate} />
+      <Body state={state} onAsk={onAsk} onInvestigate={onInvestigate} scope={scope} />
     </main>
   );
 }
@@ -35,13 +37,15 @@ function Body({
   state,
   onAsk,
   onInvestigate,
+  scope,
 }: {
   state: FleetState;
   onAsk: (question: string) => void;
   onInvestigate: (item: AttentionItem) => void;
+  scope?: { label: string; onOpen: () => void };
 }) {
   // The ask box works without fleet data: the agent reads clusters through its own tools.
-  const box = <AskBox onAsk={onAsk} />;
+  const box = <AskBox onAsk={onAsk} scope={scope} />;
   switch (state.kind) {
     case "loading":
     case "warming":

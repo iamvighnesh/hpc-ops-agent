@@ -11,12 +11,15 @@ export function AskBox({
   variant = "hero",
   busy = false,
   onStop,
+  scope,
 }: {
   onAsk: (question: string) => void;
   placeholder?: string;
   variant?: "hero" | "bar";
   busy?: boolean;
   onStop?: () => void;
+  /** The hero's scope chip: its label and what opens the cluster picker. */
+  scope?: { label: string; onOpen: () => void };
 }) {
   const [text, setText] = useState("");
   const question = text.trim();
@@ -64,7 +67,21 @@ export function AskBox({
       </div>
       {variant === "hero" && (
         <div className={styles.foot}>
-          <span>All clusters</span>
+          {scope ? (
+            <button type="button" className={`${styles.chip} hv`} onClick={scope.onOpen} aria-haspopup="dialog">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="6" rx="1.5" />
+                <rect x="3" y="14" width="18" height="6" rx="1.5" />
+                <path d="M7 7h.01M7 17h.01" />
+              </svg>
+              <span>{scope.label}</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+          ) : (
+            <span>All clusters</span>
+          )}
           <span className={styles.lock}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
               <rect x="5" y="11" width="14" height="10" rx="2" />

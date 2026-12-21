@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { POLL_MS } from "./useFleet";
-import { fleetFixture, jsonResponse } from "./test/fixtures";
+import { fleetFixture, jsonResponse, withClusters } from "./test/fixtures";
 
 beforeEach(() => {
   window.location.hash = "";
@@ -17,7 +17,7 @@ afterEach(() => {
 
 describe("home", () => {
   it("shows a card per cluster and every attention item", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(fleetFixture())));
+    vi.stubGlobal("fetch", vi.fn(withClusters(async () => jsonResponse(fleetFixture()))));
 
     render(<App />);
 
@@ -44,7 +44,7 @@ describe("home", () => {
         jsonResponse({ detail: "the first fleet sweep has not finished" }, { status: 503, headers: { "Retry-After": "5" } }),
       )
       .mockResolvedValue(jsonResponse(fleetFixture()));
-    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("fetch", vi.fn(withClusters(fetch)));
 
     render(<App />);
 
@@ -63,7 +63,7 @@ describe("home", () => {
       .fn()
       .mockResolvedValueOnce(jsonResponse(fleetFixture()))
       .mockRejectedValue(new TypeError("Failed to fetch"));
-    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("fetch", vi.fn(withClusters(fetch)));
 
     render(<App />);
     await screen.findByRole("region", { name: "Clusters" });
@@ -95,7 +95,7 @@ describe("home", () => {
 
 describe("shell", () => {
   it("moves between views with the top nav", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(fleetFixture())));
+    vi.stubGlobal("fetch", vi.fn(withClusters(async () => jsonResponse(fleetFixture()))));
     const user = userEvent.setup();
     render(<App />);
 
@@ -107,7 +107,7 @@ describe("shell", () => {
   });
 
   it("switches theme and remembers it", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(fleetFixture())));
+    vi.stubGlobal("fetch", vi.fn(withClusters(async () => jsonResponse(fleetFixture()))));
     const user = userEvent.setup();
     render(<App />);
 

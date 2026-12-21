@@ -1,0 +1,39 @@
+{
+  "clusters": [
+    {
+      "name": "train-uksouth",
+      "backend": "fake",
+      "provider": "azure",
+      "region": "uksouth",
+      "simulated": true
+    },
+    {
+      "name": "research-eastus",
+      "backend": "fake",
+      "provider": "azure",
+      "region": "eastus",
+      "simulated": true
+    },
+    {
+      "name": "batch-northeurope",
+      "backend": "fake",
+      "provider": "azure",
+      "region": "northeurope",
+      "simulated": true
+    },
+    {
+      "name": "infer-westeurope",
+      "backend": "fake",
+      "provider": "azure",
+      "region": "westeurope",
+      "simulated": true
+    },
+    {
+      "name": "dev-uksouth",
+      "backend": "fake",
+      "provider": "azure",
+      "region": "uksouth",
+      "simulated": true
+    }
+  ]
+}

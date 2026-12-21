@@ -1,0 +1,267 @@
+/* The page behind the dialog blurs, so the choice holds the eye. */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 24px 24px;
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(6px);
+  animation: fade 0.2s var(--ease);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 680px;
+  max-height: 80vh;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 24px 60px var(--shadow);
+  animation: rise 0.28s var(--ease);
+}
+
+.head {
+  padding: 20px 22px 4px;
+}
+
+.head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 22px 10px;
+}
+
+.filter {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.filter::placeholder {
+  color: var(--muted);
+}
+
+/* Same gliding pill as the answer tabs. */
+.sorts {
+  --item: 72px;
+  position: relative;
+  display: flex;
+  flex: none;
+  padding: 3px;
+  background: var(--chip);
+  border-radius: 10px;
+}
+
+.sorts button {
+  position: relative;
+  width: var(--item);
+  height: 32px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sorts button[aria-checked="true"],
+.sorts button:hover {
+  color: var(--ink);
+}
+
+.pill {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: var(--item);
+  height: 32px;
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: 0 1px 3px var(--shadow);
+  transform: translateX(calc(var(--index) * var(--item)));
+  transition: transform 0.32s var(--ease);
+}
+
+.all {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.count {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 10px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.none {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease);
+}
+
+.dialog input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.sim {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--chip);
+  font-size: 11px;
+}
+
+.facts {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.health {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.attention {
+  color: var(--bad);
+  background: var(--bad-bg);
+}
+
+.warning {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.ok {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+
+.unknown {
+  color: var(--muted);
+  background: var(--chip);
+}
+
+.muted {
+  font-style: italic;
+}
+
+/* Sticky action bar: Apply stays in reach however long the list is. */
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--line);
+}
+
+.actions button {
+  height: 38px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.actions .apply {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.actions .apply:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
