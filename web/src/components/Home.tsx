@@ -1,11 +1,22 @@
-import type { Fleet } from "../api";
+import type { AttentionItem, Fleet } from "../api";
 import { clock, dataTimes, fleetSummary, greeting, utcStamp } from "../format";
 import type { FleetState } from "../useFleet";
+import { AskBox } from "./AskBox";
 import { AttentionList } from "./AttentionList";
 import { FleetCard, FleetCardSkeleton } from "./FleetCard";
 import styles from "./Home.module.css";
 
-export function Home({ state, now }: { state: FleetState; now: Date }) {
+export function Home({
+  state,
+  now,
+  onAsk,
+  onInvestigate,
+}: {
+  state: FleetState;
+  now: Date;
+  onAsk: (question: string) => void;
+  onInvestigate: (item: AttentionItem) => void;
+}) {
   return (
     <main className={`${styles.main} view`}>
       <div className={styles.head}>
@@ -15,32 +26,53 @@ export function Home({ state, now }: { state: FleetState; now: Date }) {
         </div>
         {state.kind === "ok" && <Freshness fleet={state.fleet} now={now} />}
       </div>
-      <Body state={state} />
+      <Body state={state} onAsk={onAsk} onInvestigate={onInvestigate} />
     </main>
   );
 }
 
-function Body({ state }: { state: FleetState }) {
+function Body({
+  state,
+  onAsk,
+  onInvestigate,
+}: {
+  state: FleetState;
+  onAsk: (question: string) => void;
+  onInvestigate: (item: AttentionItem) => void;
+}) {
+  // The ask box works without fleet data: the agent reads clusters through its own tools.
+  const box = <AskBox onAsk={onAsk} />;
   switch (state.kind) {
     case "loading":
     case "warming":
-      return <SkeletonGrid />;
+      return (
+        <>
+          <SkeletonGrid />
+          {box}
+        </>
+      );
     case "off":
       return (
-        <div className={styles.panel} role="status">
-          <h2>The fleet sweep is off</h2>
-          <p>
-            The API was started with <code>--no-sweep</code>. Start <code>hpc-ops serve</code> without it to see
-            cluster cards here.
-          </p>
-        </div>
+        <>
+          <div className={styles.panel} role="status">
+            <h2>The fleet sweep is off</h2>
+            <p>
+              The API was started with <code>--no-sweep</code>. Start <code>hpc-ops serve</code> without it to see
+              cluster cards here.
+            </p>
+          </div>
+          {box}
+        </>
       );
     case "error":
       return (
-        <div className={`${styles.panel} ${styles.error}`} role="alert">
-          <h2>Fleet data is unavailable</h2>
-          <p>{state.message} Retrying every minute.</p>
-        </div>
+        <>
+          <div className={`${styles.panel} ${styles.error}`} role="alert">
+            <h2>Fleet data is unavailable</h2>
+            <p>{state.message} Retrying every minute.</p>
+          </div>
+          {box}
+        </>
       );
     case "ok":
       return (
@@ -50,7 +82,8 @@ function Body({ state }: { state: FleetState }) {
               <FleetCard key={card.name} card={card} index={i} />
             ))}
           </section>
-          <AttentionList items={state.fleet.attention} sweptAt={state.fleet.asOf} />
+          {box}
+          <AttentionList items={state.fleet.attention} sweptAt={state.fleet.asOf} onInvestigate={onInvestigate} />
         </>
       );
   }

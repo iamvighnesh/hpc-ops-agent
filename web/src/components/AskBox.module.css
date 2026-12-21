@@ -1,0 +1,149 @@
+.box {
+  position: relative;
+  width: 100%;
+}
+
+.inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.hero .inner {
+  padding: 10px 10px 10px 18px;
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 8px 28px var(--shadow);
+}
+
+.bar .inner {
+  padding: 6px 6px 6px 16px;
+  border-radius: 999px;
+  transition: border-color 0.2s var(--ease);
+}
+
+.bar .inner:hover {
+  border-color: var(--muted);
+}
+
+.spark {
+  flex: none;
+  color: var(--muted);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  max-height: 160px;
+  padding: 10px 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.4;
+  field-sizing: content;
+}
+
+.bar .input {
+  font-size: 15px;
+  padding: 8px 0;
+}
+
+.input::placeholder {
+  color: var(--muted);
+}
+
+.ask,
+.stop {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px 0 20px;
+  border: none;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bar .ask,
+.bar .stop {
+  height: 38px;
+  border-radius: 999px;
+}
+
+.ask {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ask:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.stop {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.square {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-top: none;
+  border-radius: 0 0 18px 18px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+/* A soft moving gradient behind the follow-up bar; brighter while a run streams. */
+.glow {
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #5b8cff, #a970ff, #ff6fae, #ffb057, #4fd1c5, #5b8cff);
+  background-size: 300% 100%;
+  filter: blur(14px);
+  opacity: 0.22;
+  animation: glow 10s linear infinite;
+  transition: opacity 0.4s var(--ease);
+}
+
+.busy {
+  opacity: 0.45;
+}
+
+@keyframes glow {
+  to {
+    background-position: 300% 0;
+  }
+}

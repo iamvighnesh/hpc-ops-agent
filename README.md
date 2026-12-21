@@ -10,7 +10,7 @@ An AI agent that answers operations questions about Kubernetes-based HPC and GPU
 | --- | --- | --- |
 | `mcp-server` | Go | MCP server exposing read-only cluster tools, with a live Kubernetes backend and a deterministic fake backend |
 | `agent` | Python | Orchestrator with two sub-agents and a provider-agnostic model interface |
-| `web` | TypeScript | React UI: fleet overview now; ask flow and Entra ID sign-in next |
+| `web` | TypeScript | React UI: fleet overview and streamed answers now; cluster scope, chats and Entra ID sign-in next |
 | `deploy` | YAML, shell | Local kind cluster with simulated GPU and spot nodes (KWOK) and Kueue; OpenCost later |
 
 ## Development

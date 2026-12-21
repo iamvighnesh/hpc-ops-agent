@@ -28,16 +28,19 @@ export function Header({
   view,
   theme,
   onToggleTheme,
+  onHome,
 }: {
   view: View;
   theme: Theme;
   onToggleTheme: () => void;
+  /** Called when a Home link is clicked, so it also leaves an open answer. */
+  onHome: () => void;
 }) {
   const themeLabel = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
   return (
     <header className={styles.header}>
       <div className={styles.side}>
-        <a href={hrefFor("home")} className={`${styles.home} hv`} aria-label="HPCOps home">
+        <a href={hrefFor("home")} className={`${styles.home} hv`} aria-label="HPCOps home" onClick={onHome}>
           <Logo />
           <span className={styles.word}>
             HPC<span>Ops</span>
@@ -56,6 +59,7 @@ export function Header({
             href={hrefFor(v)}
             className={styles.item}
             aria-current={v === view ? "page" : undefined}
+            onClick={v === "home" ? onHome : undefined}
           >
             <svg
               width="16"

@@ -2,7 +2,15 @@ import type { AttentionItem } from "../api";
 import { clock } from "../format";
 import styles from "./AttentionList.module.css";
 
-export function AttentionList({ items, sweptAt }: { items: AttentionItem[]; sweptAt: string }) {
+export function AttentionList({
+  items,
+  sweptAt,
+  onInvestigate,
+}: {
+  items: AttentionItem[];
+  sweptAt: string;
+  onInvestigate: (item: AttentionItem) => void;
+}) {
   return (
     <section className={styles.section} aria-labelledby="attention-heading">
       <div className={styles.head}>
@@ -29,6 +37,18 @@ export function AttentionList({ items, sweptAt }: { items: AttentionItem[]; swep
                   {item.detail}
                 </span>
               </span>
+              <button
+                type="button"
+                className={`${styles.go} tac hv`}
+                onClick={() => onInvestigate(item)}
+                aria-label={`Investigate: ${item.title} on ${item.cluster}`}
+                title={item.question}
+              >
+                Investigate
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12h13M13 6l6 6-6 6" />
+                </svg>
+              </button>
             </li>
           ))}
         </ul>
