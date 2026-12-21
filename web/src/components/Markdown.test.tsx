@@ -40,6 +40,19 @@ describe("Markdown", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
   });
 
+  it("warns when kubectl commands do not name a context", () => {
+    render(
+      <Markdown
+        theme="light"
+        text={"```bash\nkubectl get workloads -n team-ml\n```\n\n```bash\nkubectl --context kind-hpc-ops get nodes\n```\n\n```bash\necho hi\n```"}
+      />,
+    );
+
+    const notes = screen.getAllByRole("note");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toHaveTextContent("kubectl runs them against your current context");
+  });
+
   it("draws Mermaid blocks in strict mode and falls back to the source when they fail", async () => {
     render(<Markdown theme="dark" text={"```mermaid\ngraph TD; A-->B\n```\n\n```mermaid\nbroken\n```"} />);
 

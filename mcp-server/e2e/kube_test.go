@@ -18,11 +18,16 @@ import (
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 )
 
-// newBackend reads the cluster in the current kubeconfig context, which
-// `make up` sets to kind-hpc-ops.
+// newBackend reads the hpc-ops cluster that `make up` creates. It names the
+// context because `make up` creates more than one cluster.
 func newBackend(t *testing.T) *kube.Backend {
 	t.Helper()
-	b, err := kube.NewFromKubeconfig("", "", kube.Options{})
+	return backendFor(t, "kind-hpc-ops")
+}
+
+func backendFor(t *testing.T, kubeContext string) *kube.Backend {
+	t.Helper()
+	b, err := kube.NewFromKubeconfig("", kubeContext, kube.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,5 +169,40 @@ func TestJobQueueMatchesTheDefaultScenario(t *testing.T) {
 	inference := byName["gpu-inference"]
 	if inference.GPUQuota != 16 || inference.AdmittedGPUs != 8 || inference.PendingWorkloads != 0 {
 		t.Errorf("gpu-inference = %+v", inference)
+	}
+}
+
+func TestDevClusterMatchesTheQuietScenario(t *testing.T) {
+	b := backendFor(t, "kind-hpc-ops-dev")
+	pools, err := b.NodePools(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]backend.NodePoolStatus{}
+	for _, p := range pools {
+		byName[p.Name] = p
+	}
+	if got := byName["gpu-ondemand"]; got.Nodes != 2 || got.ReadyNodes != 2 || got.GPUCapacity != 16 || got.GPUAllocated != 12 {
+		t.Errorf("gpu-ondemand = %+v, want 2 nodes, 2 ready, 16 GPUs, 12 allocated", got)
+	}
+
+	queues, err := b.ClusterQueues(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queues) != 1 || queues[0].Name != "dev" || queues[0].GPUQuota != 16 {
+		t.Fatalf("queues = %+v, want only dev with 16 GPUs", queues)
+	}
+	workloads, err := b.Workloads(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range workloads {
+		if w.Status != backend.WorkloadAdmitted {
+			t.Errorf("%s is %s, want every workload admitted", w.Name, w.Status)
+		}
+	}
+	if len(workloads) != 2 {
+		t.Errorf("got %d workloads, want 2", len(workloads))
 	}
 }

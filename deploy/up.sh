@@ -1,14 +1,28 @@
 #!/usr/bin/env bash
-# Create the local hpc-ops cluster: kind for the system pool, KWOK for
-# simulated GPU nodes, Kueue for the job queue, and jobs mirroring the
-# default scenario. Safe to run again: an existing cluster is reused and
-# every object is applied idempotently.
+# Create one local cluster: kind for the system pool, KWOK for simulated GPU
+# nodes, Kueue for the job queue, and jobs mirroring a scenario. Safe to run
+# again: an existing cluster is reused and every object is applied
+# idempotently.
+#
+# Usage: up.sh [CLUSTER] [MANIFESTS]
+#   CLUSTER    kind cluster name (default hpc-ops); the kubectl context is kind-CLUSTER
+#   MANIFESTS  directory with nodes.yaml, kueue.yaml and jobs/{admitted,pending}
+#              (default deploy/cluster)
+#
+# Every kubectl call names the context, so the current context is left alone.
 set -euo pipefail
 
 KWOK_VERSION=v0.8.0
 KUEUE_VERSION=v0.21.2
-CLUSTER=hpc-ops
 HERE="$(cd "$(dirname "$0")" && pwd)"
+CLUSTER="${1:-hpc-ops}"
+MANIFESTS="${2:-$HERE/cluster}"
+CONTEXT="kind-$CLUSTER"
+
+# A cluster may have no pending jobs, so empty globs expand to nothing.
+shopt -s nullglob
+
+kubectl() { command kubectl --context "$CONTEXT" "$@"; }
 
 log() { printf '==> %s\n' "$*"; }
 
@@ -30,10 +44,10 @@ wait_for_pods() {
 if kind get clusters | grep -qx "$CLUSTER"; then
   log "kind cluster $CLUSTER already exists"
 else
-  log "creating kind cluster $CLUSTER"
-  kind create cluster --config "$HERE/kind.yaml" --wait 120s
+  log "creating kind cluster $CLUSTER from $MANIFESTS"
+  # --name overrides the name in kind.yaml, so every cluster shares one layout.
+  kind create cluster --name "$CLUSTER" --config "$HERE/kind.yaml" --wait 120s
 fi
-kubectl config use-context "kind-$CLUSTER" >/dev/null
 
 log "installing KWOK $KWOK_VERSION"
 kubectl apply -f "https://github.com/kubernetes-sigs/kwok/releases/download/$KWOK_VERSION/kwok.yaml"
@@ -48,7 +62,7 @@ kubectl apply --server-side -f "https://github.com/kubernetes-sigs/kueue/release
 kubectl -n kueue-system rollout status deployment/kueue-controller-manager --timeout=300s
 
 log "adding simulated GPU nodes"
-kubectl apply -f "$HERE/cluster/nodes.yaml"
+kubectl apply -f "$MANIFESTS/nodes.yaml"
 
 # The Kueue rollout can report ready a few seconds before its webhook accepts
 # connections. Probe the webhook with a server-side dry run of a throwaway
@@ -77,11 +91,11 @@ for attempt in $(seq 1 60); do
 done
 
 log "adding Kueue flavors, queues and priority classes"
-kubectl apply -f "$HERE/cluster/kueue.yaml"
+kubectl apply -f "$MANIFESTS/kueue.yaml"
 
 # Admitted jobs go in one at a time, so Kueue assigns flavors in the same
 # order every run and the GPU placement matches the scenario.
-for file in "$HERE"/cluster/jobs/admitted/*.yaml; do
+for file in "$MANIFESTS"/jobs/admitted/*.yaml; do
   name="$(kubectl apply -f "$file" -o jsonpath='{.metadata.namespace}/{.metadata.name}')"
   namespace="${name%/*}"
   job="${name#*/}"
@@ -92,9 +106,9 @@ done
 
 # Pending jobs go in oldest first, a second apart, so StrictFIFO order is
 # the order of the files.
-for file in "$HERE"/cluster/jobs/pending/*.yaml; do
+for file in "$MANIFESTS"/jobs/pending/*.yaml; do
   kubectl apply -f "$file"
   sleep 1
 done
 
-log "cluster ready: kubectl context kind-$CLUSTER"
+log "cluster ready: kubectl context $CONTEXT"

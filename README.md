@@ -83,24 +83,36 @@ curl -N localhost:8000/api/ask -H 'content-type: application/json' \
 
 ### Local cluster
 
-`make up` creates a kind cluster named `hpc-ops` that mirrors the default scenario: two real system nodes, ten simulated GPU nodes (KWOK) in the `gpu-ondemand` and `gpu-spot` pools with `gpu-spot-6` never Ready, Kueue with the `gpu-training` and `gpu-inference` ClusterQueues, and Jobs that Kueue admits or leaves pending as in the scenario. No GPUs are needed: KWOK marks pods on its nodes Running without starting containers. Prerequisites: Docker, [kind](https://kind.sigs.k8s.io/) and kubectl.
+`make up` creates two kind clusters. No GPUs are needed: KWOK marks pods on its simulated nodes Running without starting containers. Prerequisites: Docker, [kind](https://kind.sigs.k8s.io/) and kubectl.
+
+| Cluster | kubectl context | Mirrors | What it holds |
+|---|---|---|---|
+| `hpc-ops` | `kind-hpc-ops` | default scenario | Two real system nodes, ten simulated GPU nodes in the `gpu-ondemand` and `gpu-spot` pools with `gpu-spot-6` never Ready, Kueue with the `gpu-training` and `gpu-inference` ClusterQueues, and Jobs that Kueue admits or leaves pending as in the scenario |
+| `hpc-ops-dev` | `kind-hpc-ops-dev` | quiet scenario | Two real system nodes, two simulated on-demand GPU nodes, the `dev` ClusterQueue with 16 GPUs of quota and two admitted Jobs; nothing pending |
 
 ```bash
-make up    # create the cluster and wait for the admitted jobs to run
-make e2e   # run the kube backend tests against it
-make down  # delete the cluster
+make up    # create both clusters and wait for the admitted jobs to run
+make e2e   # run the kube backend tests against hpc-ops
+make down  # delete both clusters
 ```
+
+`deploy/up.sh CLUSTER MANIFESTS` builds one cluster from a manifests directory (`deploy/cluster` or `deploy/cluster-dev`). It names the kubectl context on every call, so the current context is left alone.
 
 Timestamps and Workload name hashes come from the live cluster, so they differ from the scenario's.
 
-To ask the agent about the cluster instead of the embedded scenario, run it with `--backend kube`. The server reads the current kubeconfig context, following `$KUBECONFIG` like kubectl. `--kubeconfig`, `--cluster-name` and `--pool-label` override that, and the run record stores the backend in `settings.backend`.
+To ask the agent about these clusters instead of the embedded scenarios, pass `mcp-server/fleet.kind.yaml` with `--clusters`; `--cluster` scopes a question to one of them. `--backend kube` still works for a single cluster: it reads the current kubeconfig context, following `$KUBECONFIG` like kubectl, and `--kubeconfig`, `--cluster-name` and `--pool-label` override that.
 
 ```bash
+(cd mcp-server && go build -o bin/hpc-ops-mcp ./cmd/server)
+export HPC_OPS_MCP_SERVER="$PWD/mcp-server/bin/hpc-ops-mcp"
 cd agent
-uv run hpc-ops ask "Why is rl-sweep-1 still pending?" --backend kube
+uv run hpc-ops ask "Why is rl-sweep-1 still pending?" --clusters ../mcp-server/fleet.kind.yaml --cluster kind-hpc-ops
+uv run hpc-ops serve --clusters ../mcp-server/fleet.kind.yaml
 ```
 
-Cost, GPU utilisation and spot eviction tools return an error on this backend, so answers that need them say the data is not available.
+Cost, GPU utilisation and spot eviction tools return an error on this backend, so answers that need them say the data is not available. `serve` runs the API that the [web UI](web/README.md) uses, for both clusters.
+
+The sweep skips those three tools on these clusters, so their cards list them as not covered.
 
 ## Design principles
 

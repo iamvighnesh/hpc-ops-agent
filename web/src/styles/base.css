@@ -5,9 +5,14 @@
 }
 
 html,
-body,
-#root {
+body {
   height: 100%;
+}
+
+/* min-height, not height: a sticky element only sticks inside its parent's
+   box, so a fixed-height #root let the header scroll away on long pages. */
+#root {
+  min-height: 100%;
 }
 
 body {
@@ -321,6 +326,27 @@ button {
   border-bottom: 1px solid var(--line);
   font-size: 12px;
   color: var(--muted);
+}
+.cmdwarn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.cmdwarn svg {
+  flex: none;
+  margin-top: 2px;
+}
+.cmdwarn code {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 0.95em;
 }
 .codeblock pre {
   margin: 0;
