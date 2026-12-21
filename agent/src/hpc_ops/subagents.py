@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hpc_ops.agent import (
+    CHART_RULES,
     CLUSTER_RULES,
     DEFAULT_MAX_TURNS,
     GPU_TERMS_RULES,
@@ -123,9 +124,9 @@ Format answers in GitHub-flavoured Markdown, chosen to make the answer quick to 
 - Use a table to compare several items on the same attributes, such as pools, queues,
   workloads or namespaces.
 - Use lists for findings, and a numbered list for actions in priority order.
-- Use a small Mermaid diagram in a ```mermaid block when a relationship or flow matters,
-  such as what blocks a pending job. Use a Mermaid xychart for a trend over several
-  points in time.
+"""
+    + CHART_RULES
+    + """
 - When an action needs a command, put it in a ```bash block for the operator to run.
   Use only resource names that appear in the specialists' reports. Give a read-only check
   (such as kubectl get or kubectl describe) before any command that changes the cluster,

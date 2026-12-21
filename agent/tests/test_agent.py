@@ -6,7 +6,7 @@ from typing import Any
 import anyio
 import pytest
 
-from hpc_ops.agent import SYSTEM_PROMPT, run_agent
+from hpc_ops.agent import CHART_RULES, SYSTEM_PROMPT, run_agent
 from hpc_ops.mcp_tools import McpTools, ToolOutput, ToolSpec
 from hpc_ops.messages import (
     AssistantMessage,
@@ -18,6 +18,7 @@ from hpc_ops.messages import (
     UserMessage,
 )
 from hpc_ops.model import FakeModel
+from hpc_ops.subagents import ORCHESTRATOR_PROMPT
 
 QUEUE_TOOL = ToolSpec("get_job_queue", "Queue.", {"type": "object"})
 COST_TOOL = ToolSpec("get_cost_summary", "Cost.", {"type": "object"})
@@ -198,3 +199,19 @@ async def test_feeds_real_server_output_back_to_the_model(server_binary: Path) -
     output = tool_results.results[0].output
     assert not output.is_error
     assert json.loads(output.text)["queues"][0]["pending"][0]["name"] == "rl-sweep-1"
+
+
+def test_chart_rules_example_is_valid_chart_json() -> None:
+    # The web UI draws only blocks that pass web/src/chart.ts; the prompt's own
+    # example must be one of them.
+    example = CHART_RULES[CHART_RULES.index('{"type"') : CHART_RULES.index("}]}") + 3]
+    chart = json.loads(" ".join(example.split()))
+    assert chart["type"] in ("bar", "stacked", "line")
+    assert 1 <= len(chart["series"]) <= 4
+    assert all(
+        chart["x"] in row and all(isinstance(row[s], int | float) for s in chart["series"])
+        for row in chart["rows"]
+    )
+    assert CHART_RULES in SYSTEM_PROMPT
+    assert CHART_RULES in ORCHESTRATOR_PROMPT
+    assert "xychart" not in SYSTEM_PROMPT + ORCHESTRATOR_PROMPT
