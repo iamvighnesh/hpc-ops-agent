@@ -1,6 +1,6 @@
 # Local development clusters and end-to-end tests. Needs Docker, kind and kubectl.
 
-.PHONY: up down e2e
+.PHONY: up down e2e dev
 
 ## up: create the kind clusters hpc-ops (default scenario) and hpc-ops-dev (quiet scenario)
 up:
@@ -11,6 +11,10 @@ up:
 down:
 	kind delete cluster --name hpc-ops
 	kind delete cluster --name hpc-ops-dev
+
+## dev: create the kind clusters, then run the MCP server build, the API and the web UI (Ctrl+C stops them)
+dev: up
+	bash deploy/dev.sh
 
 ## e2e: run the MCP server's kube backend tests against the running hpc-ops cluster
 e2e:

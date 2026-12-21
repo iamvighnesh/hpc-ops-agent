@@ -92,6 +92,7 @@ curl -N localhost:8000/api/ask -H 'content-type: application/json' \
 
 ```bash
 make up    # create both clusters and wait for the admitted jobs to run
+make dev   # make up, then build the MCP server and run the API and the web UI
 make e2e   # run the kube backend tests against hpc-ops
 make down  # delete both clusters
 ```
@@ -113,6 +114,8 @@ uv run hpc-ops serve --clusters ../mcp-server/fleet.kind.yaml
 Cost, GPU utilisation and spot eviction tools return an error on this backend, so answers that need them say the data is not available. `serve` runs the API that the [web UI](web/README.md) uses, for both clusters.
 
 The sweep skips those three tools on these clusters, so their cards list them as not covered.
+
+`make dev` does all of the above in one command: it runs `make up`, builds the MCP server, starts `hpc-ops serve` with `fleet.kind.yaml` in the background, waits for the API to answer, and runs the web UI in the foreground. Ctrl+C stops both. It also needs Go, uv and npm, and model credentials (`ant auth login` or `ANTHROPIC_API_KEY`). `bash deploy/dev.sh mcp-server/fleet.example.yaml` runs the same stack against the five simulated clusters, with no Docker or kind.
 
 ## Design principles
 
