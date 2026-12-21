@@ -1,6 +1,6 @@
 # HPCOps web UI
 
-A React and TypeScript app for the hpc-ops agent. Home shows the fleet (a card per cluster and the items the read-only sweep found, from `GET /api/fleet`) and an ask box. A question, or Investigate on an attention item, streams an answer from `POST /api/ask`: tool calls appear as they finish, then the answer renders as Markdown with tables, code blocks and Mermaid diagrams. Choosing clusters for a question, past chats and settings come in later PRs, following the mocks.
+A React and TypeScript app for the hpc-ops agent. Home shows the fleet (a card per cluster and the items the read-only sweep found, from `GET /api/fleet`) and an ask box. A question, or Investigate on an attention item, streams an answer from `POST /api/ask`: tool calls appear as they finish, then the answer renders as Markdown with tables, code blocks, charts and Mermaid diagrams. Past chats and settings come in later PRs, following the mocks.
 
 ## Run it
 
@@ -37,6 +37,7 @@ Tests run in Vitest with jsdom and Testing Library. `src/test/fleet.json` is a r
 - Stop closes the stream, which makes the API cancel the run. Nothing is recorded as an answer.
 - Raw HTML in an answer is not rendered. Links open in a new tab.
 - A code block with a kubectl command that has no `--context` carries a warning: kubectl runs it against the current context, which may be a different cluster from the one the answer is about.
+- A ```chart block holds one JSON object (`type` bar, stacked or line, `title`, `unit`, `x`, up to 4 `series` and up to 24 `rows`). `src/chart.ts` checks it and Recharts draws it, with a hover tooltip per row and a Table tab with every value. Recharts loads only when an answer contains a chart. A block that does not pass the check is shown as its source with the reason. The agent's prompt describes the same shape (`CHART_RULES`).
 - Mermaid loads only when an answer contains a diagram, and runs with `securityLevel: "strict"`. A diagram that does not parse is shown as its source.
 
 ## Layout
@@ -49,7 +50,7 @@ Tests run in Vitest with jsdom and Testing Library. `src/test/fleet.json` is a r
 | `src/useFleet.ts` | Loads the fleet, retries after `Retry-After`, polls, and keeps the last good sweep if a poll fails |
 | `src/format.ts` | Greeting, fleet summary line and number formatting |
 | `src/route.ts`, `src/theme.ts` | Hash routes for Home, Chats and Settings; light and dark theme kept in `localStorage` |
-| `src/components/` | Header with the gliding nav pill, fleet cards, attention list, simulated-data banner, ask box, answer view, Markdown, code block and Mermaid renderers |
+| `src/components/` | Header with the gliding nav pill, fleet cards, attention list, simulated-data banner, ask box, answer view, Markdown, code block, chart and Mermaid renderers |
 | `src/styles/` | Design tokens from the mocks and shared motion classes |
 
 Styling is plain CSS: tokens in `src/styles/tokens.css` and a CSS module per component. Motion respects `prefers-reduced-motion`.

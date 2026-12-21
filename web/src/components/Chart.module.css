@@ -1,0 +1,151 @@
+/* Categorical slots 1-4 of the validated dataviz palette, stepped per theme. */
+.chart {
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  margin: 0 0 1em;
+  padding: 14px 16px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+:global([data-theme="dark"]) .chart {
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.views {
+  display: flex;
+  padding: 2px;
+  background: var(--chip);
+  border-radius: 8px;
+}
+
+.views button {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.views button[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.plot {
+  position: relative;
+  margin-top: 6px;
+}
+
+/* Recharts draws its SVG with the app font; text colours come from the tick props. */
+.unit {
+  display: block;
+  margin: 2px 0 -4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.plot :global(.recharts-surface) {
+  overflow: visible;
+  font-family: var(--font-sans);
+}
+
+.tip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 140px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tipIn 0.12s var(--ease);
+}
+
+.tiprow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.num {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.total {
+  padding-top: 3px;
+  border-top: 1px solid var(--line);
+}
+
+.numcell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.invalid > p {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@keyframes tipIn {
+  from {
+    opacity: 0;
+  }
+}

@@ -1,7 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { parseChart } from "../chart";
+import { ChartTip } from "./Chart";
 import { Markdown } from "./Markdown";
 
 const mermaid = vi.hoisted(() => ({
@@ -59,5 +61,59 @@ describe("Markdown", () => {
     await waitFor(() => expect(screen.getByRole("img", { name: "Diagram from the answer" })).toHaveTextContent("diagram"));
     expect(mermaid.initialize).toHaveBeenCalledWith(expect.objectContaining({ securityLevel: "strict", theme: "dark" }));
     expect(await screen.findByText("broken")).toBeInTheDocument();
+  });
+
+  it("draws a chart block, with a table view of every value", async () => {
+    const user = userEvent.setup();
+    const chart = {
+      type: "bar",
+      title: "Idle GPU-equivalents",
+      unit: "GPUs",
+      x: "workload",
+      series: ["idle"],
+      rows: [
+        { workload: "eval-e", idle: 7.04 },
+        { workload: "serve-llm", idle: 5.2 },
+      ],
+    };
+    const { container } = render(<Markdown theme="light" text={"```chart\n" + JSON.stringify(chart) + "\n```"} />);
+
+    const figure = await screen.findByRole("figure", { name: "Idle GPU-equivalents" });
+    // jsdom has no layout, so Recharts draws no bars here; the browser check covers drawing.
+    expect(container.querySelector(".recharts-responsive-container")).not.toBeNull();
+    // One series needs no legend.
+    expect(within(figure).queryByRole("list", { name: "Series" })).toBeNull();
+
+    await user.click(within(figure).getByRole("tab", { name: "Table" }));
+    expect(within(figure).getByRole("columnheader", { name: "idle (GPUs)" })).toBeInTheDocument();
+    expect(within(figure).getByRole("cell", { name: "7.04" })).toBeInTheDocument();
+  });
+
+  it("lists a row's series, with a total for a stack, in the tooltip", async () => {
+    const chart = {
+      type: "stacked",
+      title: "GPUs by pool",
+      unit: "GPUs",
+      x: "pool",
+      series: ["allocated", "free"],
+      rows: [{ pool: "gpu-spot", allocated: 40, free: 8 }],
+    };
+    render(<Markdown theme="light" text={"```chart\n" + JSON.stringify(chart) + "\n```"} />);
+    expect(await screen.findByRole("list", { name: "Series" })).toHaveTextContent("allocatedfree");
+
+    const parsed = parseChart(JSON.stringify(chart));
+    if (!parsed.ok) throw new Error(parsed.reason);
+    render(<ChartTip spec={parsed.spec} label="gpu-spot" />);
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toHaveTextContent("gpu-spot");
+    expect(tip).toHaveTextContent("allocated40 GPUs");
+    expect(tip).toHaveTextContent("Total48 GPUs");
+  });
+
+  it("shows a chart block that does not validate as its source, with the reason", async () => {
+    render(<Markdown theme="light" text={'```chart\n{"type": "pie"}\n```'} />);
+
+    expect(await screen.findByRole("note")).toHaveTextContent("The chart was not drawn: type must be one of bar, stacked, line.");
+    expect(screen.getByText('{"type": "pie"}')).toBeInTheDocument();
   });
 });

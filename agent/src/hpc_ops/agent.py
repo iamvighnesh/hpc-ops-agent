@@ -67,6 +67,23 @@ next to every figure, and never add up figures from different clusters as if the
 a queue or a pool. A cluster with simulated set to true serves made-up data from a
 scenario: say so when the answer is about it."""
 
+# In the single-agent and orchestrator prompts: the web UI draws ```chart blocks with Recharts
+# (web/src/chart.ts checks the same shape) and shows any block it cannot draw as source.
+CHART_RULES = """\
+- Use a ```chart block when numbers compare items or change over time, such as GPUs per
+  pool or idle GPU-equivalents per workload. Its body is one JSON object with these keys:
+  "type" ("bar", "stacked" or "line"), "title", "unit" (such as "GPUs" or "USD"), "x"
+  (the row key that labels each bar or point), "series" (1 to 4 row keys holding numbers)
+  and "rows" (1 to 24 objects; a line needs at least 2). For example: {"type": "stacked",
+  "title": "GPUs by pool on train-uksouth", "unit": "GPUs", "x": "pool", "series":
+  ["allocated", "free"], "rows": [{"pool": "gpu-spot", "allocated": 40, "free": 8}]}.
+  Use "stacked" only for parts that add up to a whole, and "line" only for points in
+  time. Put only figures that the tools reported in a chart, and only figures that share one
+  unit and one time window; title the chart with its cluster and window. A chart does not
+  replace a table when the exact values matter.
+- Use a small Mermaid diagram in a ```mermaid block when a relationship or flow matters,
+  such as what blocks a pending job. Use a chart, not Mermaid, for numbers."""
+
 SYSTEM_PROMPT = (
     """\
 You are an operations assistant for Kubernetes clusters that run HPC and GPU workloads.
@@ -104,9 +121,9 @@ Format answers in GitHub-flavoured Markdown, chosen to make the answer quick to 
 - Use a table to compare several items on the same attributes, such as pools, queues,
   workloads or namespaces.
 - Use lists for findings, and a numbered list for actions in priority order.
-- Use a small Mermaid diagram in a ```mermaid block when a relationship or flow matters,
-  such as what blocks a pending job. Use a Mermaid xychart for a trend over several
-  points in time.
+"""
+    + CHART_RULES
+    + """
 - When an action needs a command, put it in a ```bash block for the operator to run.
   Use only resource names that appear in tool output. Give a read-only check (such as
   kubectl get or kubectl describe) before any command that changes the cluster, and
