@@ -1,0 +1,72 @@
+/* Glides up and fades in, then shows how long the Undo stays. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 10px 14px;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px var(--shadow);
+  font-size: 14px;
+  transform: translateX(-50%);
+  animation: glide 0.32s var(--ease);
+}
+
+.check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: draw 0.4s 0.15s var(--ease) forwards;
+}
+
+.undo {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.undo:hover {
+  background: rgba(127, 127, 127, 0.2);
+}
+
+.timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: currentColor;
+  opacity: 0.35;
+  transform-origin: left;
+  animation: shrink linear forwards;
+}
+
+@keyframes glide {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes shrink {
+  to {
+    transform: scaleX(0);
+  }
+}

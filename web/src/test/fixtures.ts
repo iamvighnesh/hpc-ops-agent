@@ -1,9 +1,21 @@
-import type { Fleet } from "../api";
+import type { ClusterInfo, Fleet } from "../api";
+import clustersRaw from "./clusters.json";
 import raw from "./fleet.json";
 
 /** /api/fleet from `hpc-ops serve --clusters mcp-server/fleet.example.yaml` (0.11.0). */
 export function fleetFixture(): Fleet {
   return structuredClone(raw) as Fleet;
+}
+
+/** /api/clusters for the same fleet file. */
+export function clustersFixture(): { clusters: ClusterInfo[] } {
+  return structuredClone(clustersRaw);
+}
+
+/** Answers /api/clusters from the fixture and hands every other URL to `rest`. */
+export function withClusters(rest: (url: string, init?: RequestInit) => Promise<Response>) {
+  return (url: string, init?: RequestInit) =>
+    url === "/api/clusters" ? Promise.resolve(jsonResponse(clustersFixture())) : rest(url, init);
 }
 
 export function jsonResponse(body: unknown, init: ResponseInit = {}): Response {

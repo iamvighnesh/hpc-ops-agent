@@ -32,6 +32,7 @@ Tests run in Vitest with jsdom and Testing Library. `src/test/fleet.json` is a r
 ## Answers
 
 - Each question is a separate run. Earlier answers are not sent with a new question.
+- The cluster chip under the question box opens the scope picker (filter, sort, select). The scope is sent as `clusters` with every new question until it is changed, and a reload resets it to every cluster. Selecting every cluster sends no `clusters` field, so a cluster added to the server later is included.
 - Investigate asks the attention item's own question, scoped to its cluster.
 - Stop closes the stream, which makes the API cancel the run. Nothing is recorded as an answer.
 - Raw HTML in an answer is not rendered. Links open in a new tab.

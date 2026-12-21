@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
-import { fleetFixture, jsonResponse, sse, sseResponse } from "./test/fixtures";
+import { clustersFixture, fleetFixture, jsonResponse, sse, sseResponse } from "./test/fixtures";
 
 const RUN = { runId: "run-1", mode: "single", model: "claude-opus-5-5", backend: "fake", clusters: null };
 const TOOL = { agent: "hpc-ops", name: "get_job_queue", arguments: { cluster: "train-uksouth" }, isError: false };
@@ -16,11 +16,12 @@ const ANSWER = {
   recorded: true,
 };
 
-/** Routes /api/fleet to the fixture and /api/ask to the given handler. */
+/** Routes /api/fleet and /api/clusters to the fixtures and /api/ask to the given handler. */
 function stubApi(ask: (init: RequestInit) => Response) {
-  const fetch = vi.fn(async (url: string, init: RequestInit = {}) =>
-    url === "/api/ask" ? ask(init) : jsonResponse(fleetFixture()),
-  );
+  const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (url === "/api/ask") return ask(init);
+    return jsonResponse(url === "/api/clusters" ? clustersFixture() : fleetFixture());
+  });
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }

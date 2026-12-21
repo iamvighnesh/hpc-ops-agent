@@ -39,6 +39,22 @@ export interface Fleet {
   attention: AttentionItem[];
 }
 
+/** One cluster as GET /api/clusters (the list_clusters tool) reports it. */
+export interface ClusterInfo {
+  name: string;
+  backend: string;
+  provider?: string;
+  region?: string;
+  simulated: boolean;
+  unavailableTools?: string[];
+}
+
+export async function fetchClusters(signal?: AbortSignal): Promise<ClusterInfo[]> {
+  const response = await fetch("/api/clusters", { signal, headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`The API answered ${response.status}: ${await errorDetail(response)}`);
+  return ((await response.json()) as { clusters: ClusterInfo[] }).clusters;
+}
+
 export type FleetResult =
   | { kind: "ok"; fleet: Fleet }
   // The first sweep has not finished; try again after retryAfterSeconds.
