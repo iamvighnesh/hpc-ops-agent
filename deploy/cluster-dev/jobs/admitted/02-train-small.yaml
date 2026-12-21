@@ -1,0 +1,25 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train-small
+  namespace: team-dev
+  labels:
+    kueue.x-k8s.io/queue-name: dev
+    kueue.x-k8s.io/priority-class: standard
+spec:
+  parallelism: 1
+  completions: 1
+  # Kueue creates the Job suspended and resumes it once quota is reserved.
+  suspend: true
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: main
+          # Never pulled: KWOK marks pods Running without starting containers.
+          image: registry.k8s.io/pause:3.10
+          resources:
+            requests:
+              nvidia.com/gpu: 8
+            limits:
+              nvidia.com/gpu: 8

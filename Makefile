@@ -1,17 +1,17 @@
-# Local development cluster and end-to-end tests. Needs Docker, kind and kubectl.
-
-CLUSTER := hpc-ops
+# Local development clusters and end-to-end tests. Needs Docker, kind and kubectl.
 
 .PHONY: up down e2e
 
-## up: create the kind cluster with KWOK GPU nodes, Kueue and scenario jobs
+## up: create the kind clusters hpc-ops (default scenario) and hpc-ops-dev (quiet scenario)
 up:
-	bash deploy/up.sh
+	bash deploy/up.sh hpc-ops deploy/cluster
+	bash deploy/up.sh hpc-ops-dev deploy/cluster-dev
 
-## down: delete the kind cluster
+## down: delete both kind clusters
 down:
-	kind delete cluster --name $(CLUSTER)
+	kind delete cluster --name hpc-ops
+	kind delete cluster --name hpc-ops-dev
 
-## e2e: run the MCP server's kube backend tests against the running cluster
+## e2e: run the MCP server's kube backend tests against the running hpc-ops cluster
 e2e:
 	cd mcp-server && go test -tags e2e -count=1 ./e2e/...

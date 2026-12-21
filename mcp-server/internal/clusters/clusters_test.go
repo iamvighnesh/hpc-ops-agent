@@ -118,3 +118,19 @@ func TestParse(t *testing.T) {
 		})
 	}
 }
+
+// The clusters files shipped in mcp-server/ must load, so a typo shows up in
+// CI rather than when someone starts the server.
+func TestShippedClustersFilesLoad(t *testing.T) {
+	for _, file := range []string{"clusters.example.yaml", "fleet.example.yaml", "fleet.kind.yaml"} {
+		t.Run(file, func(t *testing.T) {
+			entries, err := Load("../../" + file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) == 0 {
+				t.Error("no clusters")
+			}
+		})
+	}
+}
