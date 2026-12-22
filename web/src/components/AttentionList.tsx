@@ -6,19 +6,34 @@ export function AttentionList({
   items,
   sweptAt,
   onInvestigate,
+  cluster = null,
+  onShowAll,
 }: {
   items: AttentionItem[];
   sweptAt: string;
   onInvestigate: (item: AttentionItem) => void;
+  // When set, items holds this cluster's alone and the heading says so.
+  cluster?: string | null;
+  onShowAll?: () => void;
 }) {
   return (
     <section className={styles.section} aria-labelledby="attention-heading">
       <div className={styles.head}>
         <h2 id="attention-heading">Needs attention</h2>
+        {cluster !== null && (
+          <span className={styles.filter}>
+            on <span className={styles.cluster}>{cluster}</span>
+            <button type="button" className={`${styles.all} hv`} onClick={onShowAll}>
+              Show all clusters
+            </button>
+          </span>
+        )}
         <span className={styles.note}>Found by the {clock(sweptAt)} read-only sweep</span>
       </div>
       {items.length === 0 ? (
-        <p className={`${styles.list} ${styles.empty}`}>Nothing needs attention. Every rule passed.</p>
+        <p className={`${styles.list} ${styles.empty}`}>
+          {cluster === null ? "Nothing needs attention. Every rule passed." : `Nothing needs attention on ${cluster}.`}
+        </p>
       ) : (
         <ul className={styles.list}>
           {items.map((item, i) => (

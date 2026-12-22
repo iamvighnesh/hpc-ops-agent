@@ -2,7 +2,7 @@
   width: 100%;
   max-width: 1040px;
   margin: 0 auto;
-  padding: 40px 24px 32px;
+  padding: 40px 24px 200px;
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -51,7 +51,7 @@
 
 .fleet {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 10px;
 }
 
@@ -74,4 +74,26 @@
 
 .error {
   border-color: var(--bad);
+}
+
+/* The ask box stays at the bottom of the window, even while the page is short, and
+   the fleet scrolls under it. It works without fleet data: the agent reads clusters
+   through its own tools. .main keeps room for it below the last row. */
+.dock {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  z-index: 3;
+  width: 100%;
+  max-width: 1040px;
+  transform: translateX(-50%);
+  padding: 14px 24px 18px;
+  background: linear-gradient(to top, var(--bg) 78%, transparent);
+}
+
+/* Holds the summary strip's place while the first sweep runs. */
+.stripSkeleton {
+  display: block;
+  height: 54px;
+  border-radius: var(--radius);
 }
