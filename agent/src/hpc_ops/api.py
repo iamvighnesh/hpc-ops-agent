@@ -1,5 +1,9 @@
 """HTTP API for the web UI: the fleet view, the clusters, and answers as server-sent events.
 
+GET /api/health reports the version, the run settings, whether runs are recorded,
+the sweep interval, and the code and prompts the server runs (commit and SHA-256 of
+the single-agent and multi-agent prompts), for the Settings view.
+
 GET /api/fleet returns the latest read-only sweep: a card per cluster and the
 attention items (see sweep.py). GET /api/clusters lists the clusters the MCP server
 serves, as list_clusters reports them. POST /api/ask takes
@@ -38,13 +42,15 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hpc_ops import __version__
+from hpc_ops.agent import SYSTEM_PROMPT
 from hpc_ops.anthropic_model import AnthropicModel
 from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
-from hpc_ops.run_record import Mode
+from hpc_ops.run_record import Mode, current_provenance
 from hpc_ops.runs import MAX_LIMIT, RunFile
 from hpc_ops.service import AskConfig, ask, list_clusters
+from hpc_ops.subagents import MULTI_AGENT_PROMPTS
 from hpc_ops.sweep import FleetSweeper
 
 MAX_QUESTION_LENGTH = 4000
@@ -120,6 +126,9 @@ def create_app(
     The sweep starts with the app's lifespan and stops with it.
     """
     settings = config.settings
+    # The code is loaded once, so the commit and prompts cannot change while the app runs.
+    single = current_provenance(SYSTEM_PROMPT)
+    multi = current_provenance(MULTI_AGENT_PROMPTS)
 
     def default_model() -> ModelClient:
         return AnthropicModel(
@@ -172,6 +181,12 @@ def create_app(
             "backend": settings.backend,
             "scenario": settings.scenario,
             "clusterName": settings.cluster_name,
+            "maxTurns": settings.max_turns,
+            "recording": config.record is not None,
+            "sweepIntervalSeconds": sweep_interval,
+            "agentCommit": single.commit,
+            "agentDirty": single.dirty,
+            "promptSha256": {"single": single.prompt_sha256, "multi": multi.prompt_sha256},
         }
 
     @app.get("/api/fleet")

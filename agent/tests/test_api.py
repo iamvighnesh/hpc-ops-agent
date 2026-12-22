@@ -8,11 +8,13 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
+from hpc_ops.agent import SYSTEM_PROMPT
 from hpc_ops.api import create_app
 from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
 from hpc_ops.model import FakeModel, ModelClient
-from hpc_ops.run_record import RunSettings
+from hpc_ops.run_record import RunSettings, current_provenance
 from hpc_ops.service import AskConfig
+from hpc_ops.subagents import MULTI_AGENT_PROMPTS
 
 # The one cluster the server serves when started with -backend fake -scenario default.
 CLUSTER = {"cluster": "scenario-default"}
@@ -59,6 +61,14 @@ def test_health_reports_the_settings(tmp_path: Path) -> None:
     assert response.json()["backend"] == "fake"
     assert response.json()["scenario"] == "default"
     assert response.json()["promptCache"] is True
+    assert response.json()["maxTurns"] == 10
+    assert response.json()["recording"] is False
+    assert response.json()["sweepIntervalSeconds"] is None
+    assert response.json()["promptSha256"] == {
+        "single": current_provenance(SYSTEM_PROMPT).prompt_sha256,
+        "multi": current_provenance(MULTI_AGENT_PROMPTS).prompt_sha256,
+    }
+    assert response.json()["agentCommit"] == current_provenance(SYSTEM_PROMPT).commit
 
 
 def test_ask_streams_run_tool_and_answer_events_and_records_the_run(
