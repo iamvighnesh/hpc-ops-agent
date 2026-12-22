@@ -1,6 +1,7 @@
 import type { Mode, ServerInfo } from "../api";
 import type { ClustersState } from "../useClusters";
 import { useServerInfo } from "../useServerInfo";
+import { ModeIcon } from "./ModeIcon";
 import styles from "./Settings.module.css";
 
 const MODES: { mode: Mode; title: string; text: string }[] = [
@@ -47,7 +48,10 @@ export function Settings({
                 checked={mode === m.mode}
                 onChange={() => onMode(m.mode)}
               />
-              <span className={styles.modetitle}>{m.title}</span>
+              <span className={styles.modetitle}>
+                <ModeIcon mode={m.mode} size={16} />
+                {m.title}
+              </span>
               <span className={styles.modetext}>{m.text}</span>
             </label>
           ))}

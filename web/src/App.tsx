@@ -77,7 +77,7 @@ export function App() {
           onAsk={askAll}
           onInvestigate={investigate}
           mode={{
-            label: mode === "multi" ? "Multi-agent" : "Single agent",
+            mode,
             onToggle: () => {
               const next = mode === "multi" ? "single" : "multi";
               setMode(next);

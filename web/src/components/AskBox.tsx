@@ -1,12 +1,14 @@
 import { type FormEvent, useState } from "react";
 
+import type { Mode } from "../api";
 import styles from "./AskBox.module.css";
+import { ModeIcon, modeLabel } from "./ModeIcon";
 
 export const MAX_QUESTION = 4000;
 
-/** The hero's agent-mode chip: its label and what switches single and multi-agent. */
+/** The hero's agent-mode chip: the mode for new questions and what switches it. */
 export interface ModeChip {
-  label: string;
+  mode: Mode;
   onToggle: () => void;
 }
 
@@ -96,10 +98,19 @@ export function AskBox({
                 type="button"
                 className={`${styles.chip} hv`}
                 onClick={mode.onToggle}
-                aria-label={`Agent: ${mode.label}. Switch`}
+                aria-label={`Agent: ${modeLabel(mode.mode)}. Switch`}
                 title="Switch between single and multi-agent for new questions"
               >
-                {mode.label}
+                {/* Both icons stay mounted so a switch cross-fades them. */}
+                <span className={styles.icons}>
+                  <span className={`${styles.swap} ${mode.mode === "single" ? "" : styles.off}`}>
+                    <ModeIcon mode="single" />
+                  </span>
+                  <span className={`${styles.swap} ${mode.mode === "multi" ? "" : styles.off}`}>
+                    <ModeIcon mode="multi" />
+                  </span>
+                </span>
+                {modeLabel(mode.mode)}
               </button>
             )}
           </div>

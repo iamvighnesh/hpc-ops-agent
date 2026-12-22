@@ -140,6 +140,26 @@
   transition: background-color 0.15s var(--ease);
 }
 
+.icons {
+  position: relative;
+  width: 14px;
+  height: 14px;
+}
+
+/* The single and multi-agent icons cross-fade with a blur. */
+.swap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  transition: opacity 0.25s var(--ease), filter 0.25s var(--ease), transform 0.25s var(--ease);
+}
+
+.off {
+  opacity: 0;
+  filter: blur(3px);
+  transform: scale(0.8);
+}
+
 .lock {
   display: flex;
   align-items: center;
