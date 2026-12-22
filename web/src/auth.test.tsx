@@ -8,52 +8,60 @@ import { AuthGate } from "./components/AuthGate";
 import { Header } from "./components/Header";
 import { jsonResponse } from "./test/fixtures";
 
-// A stand-in for MSAL: the account it holds, and spies for each call the app makes.
-const msal = vi.hoisted(() => {
-  class InteractionRequiredAuthError extends Error {}
+// A stand-in for oidc-client-ts: the user it holds, and spies for each call the app makes.
+const oidc = vi.hoisted(() => {
+  interface FakeUser {
+    access_token: string;
+    expired: boolean;
+    profile: { name?: string; preferred_username?: string; email?: string };
+  }
   const state = {
-    account: null as null | { name: string; username: string; homeAccountId: string },
-    // The response Microsoft sent back; handleRedirectPromise consumes it once.
-    returned: null as null | { name: string; username: string; homeAccountId: string },
-    silent: async () => ({ accessToken: "token-1" }) as { accessToken: string },
+    user: null as FakeUser | null,
+    silent: async (): Promise<FakeUser | null> => null,
   };
   const calls = {
-    initialize: vi.fn(async () => {}),
-    loginRedirect: vi.fn(async (_request: unknown) => {}),
-    logoutRedirect: vi.fn(async (_request: unknown) => {}),
-    acquireTokenRedirect: vi.fn(async (_request: unknown) => {}),
-    config: vi.fn((_config: unknown) => {}),
+    settings: vi.fn((_settings: unknown) => {}),
+    signinRedirect: vi.fn(async (_args?: unknown) => {}),
+    signoutRedirect: vi.fn(async () => {}),
+    signinSilent: vi.fn(async () => state.silent()),
   };
-  class PublicClientApplication {
-    constructor(config: unknown) {
-      calls.config(config);
+  class UserManager {
+    constructor(settings: unknown) {
+      calls.settings(settings);
     }
-    initialize = calls.initialize;
-    handleRedirectPromise = async () => {
-      const account = state.returned;
-      state.returned = null;
-      if (!account) return null;
-      // The code-for-token exchange takes a moment before the account is in the cache.
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      state.account = account;
-      return { account };
-    };
-    getAllAccounts = () => (state.account ? [state.account] : []);
-    setActiveAccount = () => {};
-    acquireTokenSilent = () => state.silent();
-    loginRedirect = calls.loginRedirect;
-    logoutRedirect = calls.logoutRedirect;
-    acquireTokenRedirect = calls.acquireTokenRedirect;
+    getUser = async () => state.user;
+    signinRedirect = calls.signinRedirect;
+    signoutRedirect = calls.signoutRedirect;
+    signinSilent = calls.signinSilent;
   }
-  return { state, calls, module: { PublicClientApplication, InteractionRequiredAuthError } };
+  class WebStorageStateStore {
+    constructor(readonly options: unknown) {}
+  }
+  return { state, calls, module: { UserManager, WebStorageStateStore } };
 });
-vi.mock("@azure/msal-browser", () => msal.module);
+vi.mock("oidc-client-ts", () => oidc.module);
 
 const ENTRA = {
-  mode: "entra",
-  tenantId: "11111111-1111-1111-1111-111111111111",
+  mode: "oidc",
+  provider: "entra",
+  providerName: "Microsoft",
+  issuer: "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0",
   clientId: "33333333-3333-3333-3333-333333333333",
-  scope: "api://22222222-2222-2222-2222-222222222222/access_as_user",
+  scope: "openid profile offline_access api://22222222-2222-2222-2222-222222222222/access_as_user",
+};
+const AUTH0 = {
+  mode: "oidc",
+  provider: "oidc",
+  providerName: "Auth0",
+  issuer: "https://tenant.auth0.example/",
+  clientId: "web",
+  scope: "openid profile read:clusters",
+  audience: "https://hpc-ops/api",
+};
+const ADA = {
+  access_token: "token-1",
+  expired: false,
+  profile: { name: "Ada Lovelace", preferred_username: "ada@example.com" },
 };
 
 function stubApi(config: unknown) {
@@ -66,16 +74,22 @@ function stubApi(config: unknown) {
 
 function renderGate() {
   return render(
-    <AuthGate>{(account) => <p>{account ? `app for ${account.user.name}` : "app without sign-in"}</p>}</AuthGate>,
+    <StrictMode>
+      <AuthGate>{(account) => <p>{account ? `app for ${account.user.name}` : "app without sign-in"}</p>}</AuthGate>
+    </StrictMode>,
   );
+}
+
+function bearer(fetch: ReturnType<typeof stubApi>): string | null {
+  return new Headers(fetch.mock.calls.at(-1)![1]?.headers).get("Authorization");
 }
 
 beforeEach(() => {
   resetAuthForTests();
-  msal.state.account = null;
-  msal.state.returned = null;
-  msal.state.silent = async () => ({ accessToken: "token-1" });
-  Object.values(msal.calls).forEach((spy) => spy.mockClear());
+  oidc.state.user = null;
+  oidc.state.silent = async () => null;
+  Object.values(oidc.calls).forEach((spy) => spy.mockClear());
+  window.location.hash = "";
 });
 
 afterEach(() => {
@@ -89,66 +103,97 @@ describe("sign-in", () => {
 
     expect(await screen.findByText("app without sign-in")).toBeInTheDocument();
     await apiFetch("/api/fleet");
-    expect(new Headers(fetch.mock.calls.at(-1)![1]?.headers).has("Authorization")).toBe(false);
-    expect(msal.calls.initialize).not.toHaveBeenCalled();
+    expect(bearer(fetch)).toBeNull();
+    expect(oidc.calls.settings).not.toHaveBeenCalled();
   });
 
-  it("asks to sign in with Microsoft, for the API's scope, when nobody is signed in", async () => {
+  it("asks to sign in with Microsoft for an Entra ID issuer, and comes back to the same view", async () => {
     stubApi(ENTRA);
+    window.location.hash = "#/chats";
     const user = userEvent.setup();
     renderGate();
 
     await user.click(await screen.findByRole("button", { name: "Sign in with Microsoft" }));
 
-    expect(msal.calls.loginRedirect).toHaveBeenCalledWith({ scopes: [ENTRA.scope] });
-    expect(msal.calls.config).toHaveBeenCalledWith(
+    expect(oidc.calls.signinRedirect).toHaveBeenCalledWith({ url_state: "#/chats" });
+    expect(oidc.calls.settings).toHaveBeenCalledTimes(1);
+    expect(oidc.calls.settings).toHaveBeenCalledWith(
       expect.objectContaining({
-        auth: expect.objectContaining({
-          clientId: ENTRA.clientId,
-          authority: `https://login.microsoftonline.com/${ENTRA.tenantId}`,
-          redirectUri: `${window.location.origin}/redirect.html`,
-        }),
+        authority: ENTRA.issuer,
+        client_id: ENTRA.clientId,
+        scope: ENTRA.scope,
+        response_type: "code",
+        redirect_uri: `${window.location.origin}/redirect.html`,
+        post_logout_redirect_uri: window.location.origin,
+        extraQueryParams: {},
       }),
     );
     expect(screen.queryByText(/^app/)).not.toBeInTheDocument();
   });
 
+  it("names any other IdP and sends the audience when it needs one", async () => {
+    stubApi(AUTH0);
+    renderGate();
+
+    expect(await screen.findByRole("button", { name: "Sign in with Auth0" })).toBeInTheDocument();
+    expect(oidc.calls.settings).toHaveBeenCalledWith(
+      expect.objectContaining({ authority: AUTH0.issuer, extraQueryParams: { audience: AUTH0.audience } }),
+    );
+  });
+
   it("opens the app for a signed-in user and puts their access token on API calls", async () => {
-    msal.state.account = { name: "Ada Lovelace", username: "ada@example.com", homeAccountId: "a" };
+    oidc.state.user = ADA;
     const fetch = stubApi(ENTRA);
     renderGate();
 
     expect(await screen.findByText("app for Ada Lovelace")).toBeInTheDocument();
     await apiFetch("/api/fleet", { headers: { Accept: "application/json" } });
-    const headers = new Headers(fetch.mock.calls.at(-1)![1]?.headers);
-    expect(headers.get("Authorization")).toBe("Bearer token-1");
-    expect(headers.get("Accept")).toBe("application/json");
+    expect(bearer(fetch)).toBe("Bearer token-1");
+    expect(new Headers(fetch.mock.calls.at(-1)![1]?.headers).get("Accept")).toBe("application/json");
   });
 
-  it("signs in once when coming back from Microsoft, even when React runs effects twice", async () => {
-    msal.state.returned = { name: "Ada Lovelace", username: "ada@example.com", homeAccountId: "a" };
-    stubApi(ENTRA);
-    render(
-      <StrictMode>
-        <AuthGate>{(account) => <p>{account ? `app for ${account.user.name}` : "app without sign-in"}</p>}</AuthGate>
-      </StrictMode>,
-    );
+  it("renews an expired token once for calls made together", async () => {
+    oidc.state.user = ADA;
+    const fetch = stubApi(ENTRA);
+    renderGate();
+    await screen.findByText("app for Ada Lovelace");
 
-    expect(await screen.findByText("app for Ada Lovelace")).toBeInTheDocument();
-    expect(msal.calls.initialize).toHaveBeenCalledTimes(1);
-  });
-
-  it("goes back to Microsoft when the token cannot be refreshed silently", async () => {
-    msal.state.account = { name: "Ada Lovelace", username: "ada@example.com", homeAccountId: "a" };
-    msal.state.silent = async () => {
-      throw new msal.module.InteractionRequiredAuthError("expired");
+    oidc.state.user = { ...ADA, expired: true };
+    oidc.state.silent = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      oidc.state.user = { ...ADA, access_token: "token-2" };
+      return oidc.state.user;
     };
+    await Promise.all([apiFetch("/api/fleet"), apiFetch("/api/clusters")]);
+
+    expect(oidc.calls.signinSilent).toHaveBeenCalledTimes(1);
+    expect(bearer(fetch)).toBe("Bearer token-2");
+  });
+
+  it("goes back to the IdP when the token cannot be renewed silently", async () => {
+    oidc.state.user = ADA;
     stubApi(ENTRA);
     renderGate();
     await screen.findByText("app for Ada Lovelace");
 
-    await expect(apiFetch("/api/fleet")).rejects.toThrow("expired");
-    expect(msal.calls.acquireTokenRedirect).toHaveBeenCalledWith(expect.objectContaining({ scopes: [ENTRA.scope] }));
+    oidc.state.user = { ...ADA, expired: true };
+    oidc.state.silent = async () => {
+      throw new Error("login_required");
+    };
+
+    await expect(apiFetch("/api/fleet")).rejects.toThrow("login_required");
+    expect(oidc.calls.signinRedirect).toHaveBeenCalled();
+  });
+
+  it("shows the sign-in screen when a stored session has expired and cannot be renewed", async () => {
+    oidc.state.user = { ...ADA, expired: true };
+    oidc.state.silent = async () => {
+      throw new Error("login_required");
+    };
+    stubApi(ENTRA);
+    renderGate();
+
+    expect(await screen.findByRole("button", { name: "Sign in with Microsoft" })).toBeInTheDocument();
   });
 
   it("says when the API cannot be reached", async () => {

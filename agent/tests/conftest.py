@@ -9,6 +9,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from hpc_ops.auth import OIDC_VARIABLES, RETIRED_PREFIX
 from hpc_ops.telemetry import ENDPOINT_VARIABLES
 
 MCP_SERVER_DIR = Path(__file__).resolve().parents[2] / "mcp-server"
@@ -61,6 +62,18 @@ def _no_otlp_export(monkeypatch: pytest.MonkeyPatch) -> None:
     send test spans to a real collector and block the in-memory provider below.
     """
     for name in ENDPOINT_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_sign_in_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Drop sign-in settings a developer's shell may export, retired ones included.
+
+    serve's --auth auto turns sign-in on when they are set, which would make the
+    serve tests fetch a real IdP's keys.
+    """
+    retired = [name for name in os.environ if name.startswith(RETIRED_PREFIX)]
+    for name in (*OIDC_VARIABLES, *retired):
         monkeypatch.delenv(name, raising=False)
 
 

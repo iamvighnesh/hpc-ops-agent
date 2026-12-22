@@ -5,10 +5,11 @@ reports the run settings, whether runs are recorded, the sweep interval, and the
 and prompts the server runs (commit and SHA-256 of the single-agent and multi-agent
 prompts), for the Settings view.
 
-With auth on (see auth.py), every endpoint but /api/health and /api/auth/config needs
-an Entra access token in an Authorization: Bearer header: 401 without a valid one,
-403 when it lacks the access_as_user scope. GET /api/auth/config tells the web UI
-whether to sign in, and with which tenant, client id and scope.
+With sign-in on (see auth.py), every endpoint but /api/health and /api/auth/config
+needs an access token from the configured OpenID Connect IdP in an Authorization:
+Bearer header: 401 without a valid one, 403 when it lacks the required scope, 503
+when the IdP's signing keys cannot be fetched. GET /api/auth/config tells the web UI
+whether to sign in, and with which issuer, client id and scope.
 
 GET /api/fleet returns the latest read-only sweep: a card per cluster and the
 attention items (see sweep.py). GET /api/clusters lists the clusters the MCP server
@@ -51,7 +52,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from hpc_ops import __version__
 from hpc_ops.agent import SYSTEM_PROMPT
 from hpc_ops.anthropic_model import AnthropicModel
-from hpc_ops.auth import EntraConfig, InvalidToken, MissingScope, TokenVerifier, User
+from hpc_ops.auth import (
+    InvalidToken,
+    KeysUnavailable,
+    MissingScope,
+    OidcConfig,
+    TokenVerifier,
+    User,
+)
 from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
@@ -126,7 +134,7 @@ def create_app(
     *,
     model_factory: ModelFactory | None = None,
     sweep_interval: float | None = None,
-    auth: EntraConfig | None = None,
+    auth: OidcConfig | None = None,
     verifier: TokenVerifier | None = None,
 ) -> FastAPI:
     """Return the API app. Every request runs with the settings in config.
@@ -134,7 +142,7 @@ def create_app(
     model_factory makes the model for each run; tests pass one that returns a fake.
     sweep_interval is the seconds between fleet sweeps; None turns the sweep off.
     The sweep starts with the app's lifespan and stops with it.
-    auth turns on Entra sign-in; None leaves the API open, for local use.
+    auth turns on OpenID Connect sign-in; None leaves the API open, for local use.
     verifier checks tokens; tests pass one with a local signing key.
     """
     settings = config.settings
@@ -177,7 +185,7 @@ def create_app(
     ) -> User | None:
         """Require a valid access token when auth is on; return its user, or None when off.
 
-        A plain def, so FastAPI runs it in a worker thread: fetching the tenant's
+        A plain def, so FastAPI runs it in a worker thread: fetching the IdP's
         signing keys is a blocking HTTP call, made only when a new key id appears.
         """
         if verifier is None:
@@ -192,6 +200,9 @@ def create_app(
             raise HTTPException(401, "invalid or expired token", headers=challenge) from err
         except MissingScope as err:
             raise HTTPException(403, str(err)) from err
+        except KeysUnavailable as err:
+            _log.warning("cannot check tokens: %s", err)
+            raise HTTPException(503, "the sign-in provider's keys are not available") from err
 
     protected = [Depends(signed_in)]
 
@@ -218,19 +229,25 @@ def create_app(
         """Tell the web UI whether to sign in, and how. The ids are public by design."""
         if auth is None:
             return {"mode": "off"}
-        return {
-            "mode": "entra",
-            "tenantId": auth.tenant_id,
-            "clientId": auth.spa_client_id,
-            "scope": auth.api_scope,
+        config: dict[str, Any] = {
+            "mode": "oidc",
+            "provider": auth.provider,
+            "providerName": auth.display_name,
+            "issuer": auth.issuer,
+            "clientId": auth.client_id,
+            "scope": auth.request_scope,
         }
+        if auth.send_audience:
+            config["audience"] = auth.audience
+        return config
 
     @app.get("/api/settings", dependencies=protected)
     def settings_view() -> dict[str, Any]:
         """Report the settings the API runs with, for the Settings view."""
         return {
             "version": __version__,
-            "auth": "off" if auth is None else "entra",
+            "auth": "off" if auth is None else "oidc",
+            "authIssuer": None if auth is None else auth.issuer,
             "model": settings.model,
             "effort": settings.effort,
             "promptCache": settings.prompt_cache,

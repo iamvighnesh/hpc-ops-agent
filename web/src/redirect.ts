@@ -1,8 +1,21 @@
-// Entry point of redirect.html, the page Microsoft sends the browser back to after
-// sign-in. It must be served from the app's own origin and not cached; see auth.ts.
-import { broadcastResponseToMainFrame } from "@azure/msal-browser/redirect-bridge";
+// Entry point of redirect.html, the page the IdP sends the browser back to: after a sign-in
+// redirect, and inside the hidden iframe of a silent renewal. It must be served from the
+// app's own origin; see auth.ts.
+import { createUserManager, fetchAuthConfig } from "./auth";
 
-void broadcastResponseToMainFrame().catch((err: unknown) => {
+async function finish(): Promise<void> {
+  const config = await fetchAuthConfig();
+  if (config.mode === "off") {
+    window.location.replace("/");
+    return;
+  }
+  const manager = await createUserManager(config);
+  // Stores the tokens after a redirect, or hands the response to the app in a silent renewal.
+  const user = await manager.signinCallback();
+  if (window.parent === window) window.location.replace(`/${user?.url_state ?? ""}`);
+}
+
+finish().catch((err: unknown) => {
   console.error("HPCOps sign-in could not finish", err);
-  window.location.replace("/");
+  if (window.parent === window) window.location.replace("/");
 });

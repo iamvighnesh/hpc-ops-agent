@@ -7,7 +7,8 @@
 #   CLUSTERS_FILE  clusters file for `hpc-ops serve`, relative to the repo root
 #                  (default mcp-server/fleet.kind.yaml)
 #
-# The model needs credentials: `ant auth login`, or ANTHROPIC_API_KEY.
+# The model needs credentials: `ant auth login`, or ANTHROPIC_API_KEY. Sign-in turns
+# on when the HPC_OPS_OIDC_* settings are exported (docs/sign-in.md).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -47,12 +48,13 @@ api=$!
 trap 'kill "$api" 2>/dev/null || true; wait "$api" 2>/dev/null || true' EXIT
 trap 'exit 130' INT TERM
 
+# /api/health stays open when sign-in is on, unlike every other endpoint.
 for _ in $(seq 1 60); do
-  curl -sf "$API/api/clusters" >/dev/null && break
+  curl -sf "$API/api/health" >/dev/null && break
   kill -0 "$api" 2>/dev/null || { echo "dev.sh: the API exited; see its output above" >&2; exit 1; }
   sleep 1
 done
-curl -sf "$API/api/clusters" >/dev/null || { echo "dev.sh: the API did not answer within 60 s" >&2; exit 1; }
+curl -sf "$API/api/health" >/dev/null || { echo "dev.sh: the API did not answer within 60 s" >&2; exit 1; }
 
 log "starting the web UI"
 cd "$ROOT/web"
