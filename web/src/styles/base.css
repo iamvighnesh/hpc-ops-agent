@@ -125,22 +125,6 @@ button {
   }
 }
 
-.simbanner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 8px 16px;
-  background: var(--warn-bg);
-  color: var(--warn);
-  font-size: 13px;
-  border-bottom: 1px solid var(--line);
-}
-
-.simbanner svg {
-  flex: none;
-}
-
 /* Content that replaces a skeleton fades and rises into place. */
 .handoff {
   animation: handoff 0.36s var(--ease) both;

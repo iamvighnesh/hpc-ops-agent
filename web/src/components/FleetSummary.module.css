@@ -1,0 +1,78 @@
+.strip {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+}
+
+.tile + .tile {
+  border-left: 1px solid var(--line);
+}
+
+.icon {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--tone-bg);
+  color: var(--tone);
+}
+
+.icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tile dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tile dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A state no cluster is in stays quiet. */
+.zero .icon {
+  background: var(--chip);
+  color: var(--muted);
+}
+.zero dd {
+  color: var(--muted);
+}
+
+.all {
+  --tone: var(--accent);
+  --tone-bg: var(--accent-soft);
+}
+.ok {
+  --tone: var(--ok);
+  --tone-bg: var(--ok-bg);
+}
+.warning {
+  --tone: var(--warn);
+  --tone-bg: var(--warn-bg);
+}
+.attention {
+  --tone: var(--bad);
+  --tone-bg: var(--bad-bg);
+}
+.unknown {
+  --tone: var(--muted);
+  --tone-bg: var(--chip);
+}

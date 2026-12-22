@@ -8,7 +8,6 @@ import { ClusterScope } from "./components/ClusterScope";
 import { Header } from "./components/Header";
 import { Settings } from "./components/Settings";
 import { Home } from "./components/Home";
-import { SimBanner } from "./components/SimBanner";
 import { Toast } from "./components/Toast";
 import { useMode } from "./mode";
 import { hrefFor, useRoute } from "./route";
@@ -58,7 +57,6 @@ export function App({ account = null }: { account?: Account | null }) {
   return (
     <>
       <Header view={view} theme={theme} onToggleTheme={toggleTheme} onHome={reset} account={account} />
-      {fleet.kind === "ok" && <SimBanner fleet={fleet.fleet} />}
       {view === "home" && run && (
         <AskView
           key="ask"

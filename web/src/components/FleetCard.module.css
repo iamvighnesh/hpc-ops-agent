@@ -1,59 +1,90 @@
 .card {
+  position: relative;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: 9px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-top: 3px solid var(--tone);
   border-radius: var(--radius);
   background: var(--surface);
+  transition: box-shadow 0.15s var(--ease);
+}
+
+/* Lift the card under the pointer or focus, so its tooltip covers the cards after it. */
+.card:hover,
+.card:focus-within {
+  z-index: 2;
+}
+
+.selected {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 .badge {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--tone-bg);
   color: var(--tone);
+  font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
+.badgeIcon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.6;
 }
 
-.gpus {
+.numbers {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.stat b {
+  margin-right: 1px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.of {
+  margin-right: 3px;
+  font-variant-numeric: tabular-nums;
 }
 
 .bar {
-  height: 6px;
+  flex: 1;
+  min-width: 24px;
+  height: 4px;
   border-radius: 999px;
   background: var(--chip);
   overflow: hidden;
@@ -67,9 +98,174 @@
   transition: width 0.4s var(--ease);
 }
 
-.small {
-  font-size: 12px;
+.foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.checks {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  position: relative;
+  width: 26px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--chip);
+  color: var(--ink);
+  outline: none;
+}
+
+.check:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+}
+
+.mark {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  box-sizing: content-box;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--mark);
+  color: var(--surface);
+}
+
+.mark svg {
+  width: 8px;
+  height: 8px;
+  stroke-width: 3.4;
+}
+
+.clear {
+  --mark: var(--ok);
+}
+.high {
+  --mark: var(--bad);
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.medium {
+  --mark: var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.off {
+  --mark: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--line);
   color: var(--muted);
+}
+.off .icon {
+  opacity: 0.55;
+}
+.failed {
+  --mark: var(--bad);
+  color: var(--muted);
+}
+
+/* The tooltip opens on hover and on keyboard focus, never on a timer. */
+.tip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 5;
+  width: 210px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 6px 18px var(--shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-2px);
+  transition: opacity 0.12s var(--ease), transform 0.12s var(--ease), visibility 0.12s;
+  pointer-events: none;
+}
+
+.tip b {
+  display: block;
+  font-weight: 600;
+}
+
+.tip::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 10px;
+  border: 5px solid transparent;
+  border-top: 0;
+  border-bottom-color: var(--ink);
+}
+
+/* The last two icons open their tooltip leftwards, so it stays inside the fleet grid. */
+.check:nth-child(n + 3) .tip {
+  left: auto;
+  right: 0;
+}
+.check:nth-child(n + 3) .tip::before {
+  left: auto;
+  right: 10px;
+}
+
+.check:hover .tip,
+.check:focus-visible .tip {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+.go {
+  width: 26px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.go svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s var(--ease);
+}
+
+.go:hover {
+  color: var(--ink);
+}
+
+.go[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.go[aria-pressed="true"] svg {
+  transform: rotate(90deg);
 }
 
 .attention {

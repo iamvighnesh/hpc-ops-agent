@@ -1,10 +1,21 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 import type { Mode } from "../api";
 import styles from "./AskBox.module.css";
 import { ModeIcon, modeLabel } from "./ModeIcon";
 
 export const MAX_QUESTION = 4000;
+
+// Set once the mark's welcome glow has played, so it plays once per browser tab.
+const INTRO_KEY = "hpcops-ask-intro";
+
+function introPending(): boolean {
+  try {
+    return sessionStorage.getItem(INTRO_KEY) === null;
+  } catch {
+    return false;
+  }
+}
 
 /** The hero's agent-mode chip: the mode for new questions and what switches it. */
 export interface ModeChip {
@@ -32,6 +43,15 @@ export function AskBox({
   mode?: ModeChip;
 }) {
   const [text, setText] = useState("");
+  const [intro] = useState(introPending);
+  useEffect(() => {
+    if (!intro) return;
+    try {
+      sessionStorage.setItem(INTRO_KEY, "1");
+    } catch {
+      // Storage can be off; the glow then simply plays on every load.
+    }
+  }, [intro]);
   const question = text.trim();
 
   const submit = (event?: FormEvent) => {
@@ -45,9 +65,13 @@ export function AskBox({
     <form className={`${styles.box} ${styles[variant]}`} onSubmit={submit} role="search" aria-label="Ask the agent">
       {variant === "bar" && <span className={`${styles.glow} ${busy ? styles.busy : ""}`} aria-hidden="true" />}
       <div className={styles.inner}>
-        <svg className={styles.spark} width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.4l-1.8-4.9L5 9.7l5.2-1.8z" />
-          <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+        {/* The HPCOps rack mark: three utilisation bars that breathe, faster while the agent works,
+            with a short glow the first time the box appears. */}
+        <svg className={`${styles.mark} ${busy ? styles.markBusy : ""} ${intro ? styles.markIntro : ""}`} width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+          <rect className={styles.bar1} x="2" y="3" width="16" height="3.2" rx="1.6" />
+          <rect className={styles.bar2} x="2" y="8.4" width="11" height="3.2" rx="1.6" />
+          <circle className={styles.dot} cx="16.4" cy="10" r="1.6" />
+          <rect className={styles.bar3} x="2" y="13.8" width="13.5" height="3.2" rx="1.6" />
         </svg>
         <textarea
           className={styles.input}

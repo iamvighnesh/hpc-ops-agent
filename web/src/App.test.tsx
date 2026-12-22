@@ -30,10 +30,9 @@ describe("home", () => {
       "infer-westeurope: Warning",
       "dev-uksouth: Healthy",
     ]);
-    expect(within(cards[0]!).getByText("64 of 80 GPUs in use")).toBeInTheDocument();
+    expect(cards[0]).toHaveTextContent("64/80 GPUs");
     const attention = screen.getByRole("region", { name: "Needs attention" });
     expect(within(attention).getAllByRole("listitem")).toHaveLength(10);
-    expect(screen.getByRole("note")).toHaveTextContent("Every cluster here is a fake scenario");
   });
 
   it("shows skeletons while the first sweep runs, then the fleet", async () => {
