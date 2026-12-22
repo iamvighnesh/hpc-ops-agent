@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { POLL_MS } from "./useFleet";
-import { fleetFixture, jsonResponse, withClusters } from "./test/fixtures";
+import { fleetFixture, jsonResponse, runsFixture, withClusters } from "./test/fixtures";
 
 beforeEach(() => {
   window.location.hash = "";
@@ -95,7 +95,10 @@ describe("home", () => {
 
 describe("shell", () => {
   it("moves between views with the top nav", async () => {
-    vi.stubGlobal("fetch", vi.fn(withClusters(async () => jsonResponse(fleetFixture()))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(withClusters(async (url) => jsonResponse(url === "/api/runs" ? runsFixture() : fleetFixture()))),
+    );
     const user = userEvent.setup();
     render(<App />);
 

@@ -1,6 +1,6 @@
 # HPCOps web UI
 
-A React and TypeScript app for the hpc-ops agent. Home shows the fleet (a card per cluster and the items the read-only sweep found, from `GET /api/fleet`) and an ask box. A question, or Investigate on an attention item, streams an answer from `POST /api/ask`: tool calls appear as they finish, then the answer renders as Markdown with tables, code blocks, charts and Mermaid diagrams. Past chats and settings come in later PRs, following the mocks.
+A React and TypeScript app for the hpc-ops agent. Home shows the fleet (a card per cluster and the items the read-only sweep found, from `GET /api/fleet`) and an ask box. A question, or Investigate on an attention item, streams an answer from `POST /api/ask`: tool calls appear as they finish, then the answer renders as Markdown with tables, code blocks, charts and Mermaid diagrams. Chats lists every recorded run from `GET /api/runs`, with a search over questions and cluster names (⌘K or Ctrl+K). Opening one replays it read only from `GET /api/runs/{runId}`: the recorded answer, each tool call with its output, and the run details. Ask again runs the same question, mode and clusters as a new run on Home. Settings come in a later PR, following the mocks.
 
 ## Run it
 
@@ -44,13 +44,14 @@ Tests run in Vitest with jsdom and Testing Library. `src/test/fleet.json` is a r
 
 | Path | What it holds |
 |---|---|
-| `src/api.ts` | API types; `fetchFleet`, which maps 404 (sweep off) and 503 (first sweep running) to states; `streamAsk`, which posts a question and yields its events |
+| `src/api.ts` | API types; `fetchFleet`, which maps 404 (sweep off) and 503 (first sweep running) to states; `streamAsk`, which posts a question and yields its events; `fetchRuns` and `fetchRun`, which map 404 with recording off to `RunsOffError` |
 | `src/sse.ts` | A server-sent events parser for `fetch()` bodies, since `EventSource` cannot POST |
 | `src/useAsk.ts` | One run at a time: running, answered, error or stopped |
+| `src/useRuns.ts`, `src/chats.ts` | Chats: a page of runs with a debounced search and Load older; one run read back and shaped like a live run so the answer view shows it |
 | `src/useFleet.ts` | Loads the fleet, retries after `Retry-After`, polls, and keeps the last good sweep if a poll fails |
 | `src/format.ts` | Greeting, fleet summary line and number formatting |
-| `src/route.ts`, `src/theme.ts` | Hash routes for Home, Chats and Settings; light and dark theme kept in `localStorage` |
-| `src/components/` | Header with the gliding nav pill, fleet cards, attention list, simulated-data banner, ask box, answer view, Markdown, code block, chart and Mermaid renderers |
+| `src/route.ts`, `src/theme.ts` | Hash routes for Home, Chats (`#/chats/<runId>` opens one) and Settings; light and dark theme kept in `localStorage` |
+| `src/components/` | Header with the gliding nav pill, fleet cards, attention list, simulated-data banner, ask box, answer view, chats list and past chat, Markdown, code block, chart and Mermaid renderers |
 | `src/styles/` | Design tokens from the mocks and shared motion classes |
 
 Styling is plain CSS: tokens in `src/styles/tokens.css` and a CSS module per component. Motion respects `prefers-reduced-motion`.

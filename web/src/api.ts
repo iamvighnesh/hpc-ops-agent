@@ -125,6 +125,8 @@ export interface ToolEvent {
   name: string;
   arguments: Record<string, unknown>;
   isError: boolean;
+  // Only recorded runs carry the tool's output text.
+  output?: string | null;
 }
 
 export interface Answer {
@@ -166,5 +168,86 @@ export async function* streamAsk(request: AskRequest, signal: AbortSignal): Asyn
   for await (const event of readEvents(response.body)) {
     if (!ASK_EVENTS.has(event.event)) continue;
     yield { type: event.event, data: JSON.parse(event.data) } as AskEvent;
+  }
+}
+
+// GET /api/runs and GET /api/runs/{runId} read the run file; see agent/src/hpc_ops/runs.py.
+
+export interface RunSummary {
+  runId: string;
+  startedAt: string | null;
+  question: string;
+  outcome: string | null;
+  mode: Mode;
+  // null: the run could read every cluster the server served.
+  clusters: string[] | null;
+  model: string | null;
+  agentVersion: string | null;
+  toolCalls: number;
+}
+
+export interface RunPage {
+  runs: RunSummary[];
+  // The runId to pass as `before` for the next page; null on the last page.
+  next: string | null;
+}
+
+export interface RecordedTool {
+  agent: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  // null: the run ended before the call returned.
+  isError: boolean | null;
+  output: string | null;
+}
+
+export interface RunDetail extends RunSummary {
+  answer: string | null;
+  turns: number | null;
+  durationSeconds: number | null;
+  usage: { inputTokens: number; outputTokens: number } | null;
+  settings: { backend?: string | null } | null;
+  agentCommit: string | null;
+  agentDirty: boolean | null;
+  promptSha256: string | null;
+  tools: RecordedTool[];
+}
+
+export async function fetchRuns(
+  params: { q?: string; before?: string | null; limit?: number },
+  signal?: AbortSignal,
+): Promise<RunPage> {
+  const query = new URLSearchParams();
+  if (params.q?.trim()) query.set("q", params.q.trim());
+  if (params.before) query.set("before", params.before);
+  if (params.limit) query.set("limit", String(params.limit));
+  const response = await fetch(`/api/runs${query.size ? `?${query}` : ""}`, {
+    signal,
+    headers: { Accept: "application/json" },
+  });
+  if (response.status === 404) throw new RunsOffError();
+  if (!response.ok) throw new Error(`The API answered ${response.status}: ${await errorDetail(response)}`);
+  return (await response.json()) as RunPage;
+}
+
+/** Returns null when the run file has no run with that id. */
+export async function fetchRun(runId: string, signal?: AbortSignal): Promise<RunDetail | null> {
+  const response = await fetch(`/api/runs/${encodeURIComponent(runId)}`, {
+    signal,
+    headers: { Accept: "application/json" },
+  });
+  if (response.status === 404 || response.status === 422) {
+    const detail = await errorDetail(response);
+    if (detail === "run recording is off") throw new RunsOffError();
+    return null;
+  }
+  if (!response.ok) throw new Error(`The API answered ${response.status}: ${await errorDetail(response)}`);
+  return (await response.json()) as RunDetail;
+}
+
+/** The API was started with --no-record, so there are no runs to list. */
+export class RunsOffError extends Error {
+  constructor() {
+    super("Run recording is off.");
   }
 }

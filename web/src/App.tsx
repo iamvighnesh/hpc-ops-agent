@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 
-import type { AttentionItem } from "./api";
+import type { AskRequest, AttentionItem } from "./api";
 import { AskView } from "./components/AskView";
+import { ChatsList, ChatView } from "./components/Chats";
 import { ClusterScope } from "./components/ClusterScope";
 import { ComingSoon } from "./components/ComingSoon";
 import { Header } from "./components/Header";
 import { Home } from "./components/Home";
 import { SimBanner } from "./components/SimBanner";
 import { Toast } from "./components/Toast";
-import { useView } from "./route";
+import { hrefFor, useRoute } from "./route";
 import { type Scope, scopeLabel } from "./scope";
 import { useTheme } from "./theme";
 import { useAsk } from "./useAsk";
@@ -16,7 +17,7 @@ import { useClusters } from "./useClusters";
 import { useFleet } from "./useFleet";
 
 export function App() {
-  const view = useView();
+  const { view, chat } = useRoute();
   const [theme, toggleTheme] = useTheme();
   const fleet = useFleet();
   const now = useNow(30_000);
@@ -41,6 +42,11 @@ export function App() {
     ask(scope === null ? { question, mode: "single" } : { question, mode: "single", clusters: scope });
   const investigate = (item: AttentionItem) =>
     ask({ question: item.question, mode: "single", clusters: [item.cluster] });
+  // A past chat is asked again as a new run on Home, with its question, mode and clusters.
+  const askAgain = (request: AskRequest) => {
+    ask(request);
+    window.location.hash = hrefFor("home");
+  };
 
   return (
     <>
@@ -68,11 +74,8 @@ export function App() {
           scope={clusters.kind === "ok" ? { label: scopeLabel(scope, total), onOpen: () => setPicking(true) } : undefined}
         />
       )}
-      {view === "chats" && (
-        <ComingSoon key="chats" title="Chats">
-          Past questions and answers will be listed here once runs can be read back from the API.
-        </ComingSoon>
-      )}
+      {view === "chats" && !chat && <ChatsList key="chats" now={now} />}
+      {view === "chats" && chat && <ChatView key={chat} runId={chat} theme={theme} onAskAgain={askAgain} />}
       {view === "settings" && (
         <ComingSoon key="settings" title="Settings">
           Model, data source and guardrail settings will be shown here.

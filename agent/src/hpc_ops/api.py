@@ -13,6 +13,11 @@ serves, as list_clusters reports them. POST /api/ask takes
 clusters is optional and scopes the run to those clusters; an unknown name is
 rejected with 422 before the stream starts.
 
+GET /api/runs lists recorded runs newest first (?q= filters by question or cluster,
+?limit= and ?before=<runId> page through them), and GET /api/runs/{runId} returns
+one run with its answer and tool calls. Both read the run file (see runs.py) and
+answer 404 when recording is off.
+
 The stream ends after answer or error. POST rather than GET keeps the question out
 of URLs and logs, and lets the browser send an Authorization header later, which
 the EventSource API cannot; the UI reads the stream with fetch.
@@ -27,7 +32,8 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 import anthropic
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Path as PathParam
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -37,11 +43,15 @@ from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
 from hpc_ops.run_record import Mode
+from hpc_ops.runs import MAX_LIMIT, RunFile
 from hpc_ops.service import AskConfig, ask, list_clusters
 from hpc_ops.sweep import FleetSweeper
 
 MAX_QUESTION_LENGTH = 4000
 MAX_CLUSTERS = 50
+
+# Run ids are UUIDs (run_record.build_record); the pattern keeps anything else out.
+RUN_ID_PATTERN = r"^[0-9a-f-]{36}$"
 
 # The cluster name rule the MCP server enforces (internal/clusters in mcp-server).
 type ClusterName = Annotated[
@@ -118,6 +128,7 @@ def create_app(
 
     make_model = model_factory or default_model
     cache = ClusterCache(config)
+    runs = None if config.record is None else RunFile(config.record)
     sweeper = (
         None
         if sweep_interval is None
@@ -188,6 +199,28 @@ def create_app(
     async def clusters() -> dict[str, Any]:
         """List the clusters the server serves, as list_clusters reports them."""
         return {"clusters": await cache.get()}
+
+    def run_file() -> RunFile:
+        if runs is None:
+            raise HTTPException(404, "run recording is off")
+        return runs
+
+    @app.get("/api/runs")
+    async def list_runs(
+        q: Annotated[str, Query(max_length=200)] = "",
+        limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 50,
+        before: Annotated[str | None, Query(pattern=RUN_ID_PATTERN)] = None,
+    ) -> dict[str, Any]:
+        """List recorded runs newest first, one page at a time."""
+        return run_file().page(q, limit, before)
+
+    @app.get("/api/runs/{run_id}")
+    async def get_run(run_id: Annotated[str, PathParam(pattern=RUN_ID_PATTERN)]) -> dict[str, Any]:
+        """Return one recorded run with its answer and tool calls."""
+        run = run_file().get(run_id)
+        if run is None:
+            raise HTTPException(404, "no run with that id")
+        return run
 
     @app.post("/api/ask", response_class=EventSourceResponse)
     async def ask_endpoint(

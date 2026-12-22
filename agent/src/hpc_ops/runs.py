@@ -1,0 +1,167 @@
+"""Read recorded runs back from the JSONL run file, for the web UI's Chats view.
+
+The file is the one `hpc-ops ask` and `hpc-ops serve` append to (see run_record.py).
+Every run in it is listed, whichever interface asked it. Runs are appended in the
+order they finish, so the newest is last; lists come newest first.
+
+A line that is not a JSON object with a runId is skipped, so a half-written last
+line (a run still being appended) or a hand edit does not break the list.
+"""
+
+import json
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from hpc_ops import telemetry
+
+_log = logging.getLogger(__name__)
+
+MAX_LIMIT = 100
+
+
+@dataclass(slots=True)
+class RunFile:
+    """The records in one run file, parsed again only when the file changes."""
+
+    path: Path
+    _stamp: tuple[int, int] | None = field(default=None, init=False)
+    _records: list[dict[str, Any]] = field(default_factory=list, init=False)
+
+    def records(self) -> list[dict[str, Any]]:
+        """Return every valid record, oldest first. A missing file has none."""
+        try:
+            stat = self.path.stat()
+        except FileNotFoundError:
+            return []
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        if stamp != self._stamp:
+            self._records = _parse(self.path)
+            self._stamp = stamp
+        return self._records
+
+    def page(self, query: str = "", limit: int = 50, before: str | None = None) -> dict[str, Any]:
+        """Return run summaries newest first, with the cursor for the next page.
+
+        query keeps runs whose question or cluster names contain it, case ignored.
+        before is the runId of the last run of the previous page. next is None on
+        the last page.
+        """
+        needle = query.strip().casefold()
+        newest_first = [r for r in reversed(self.records()) if _matches(r, needle)]
+        start = 0
+        if before is not None:
+            ids = [r["runId"] for r in newest_first]
+            start = ids.index(before) + 1 if before in ids else len(ids)
+        chosen = newest_first[start : start + limit]
+        more = start + limit < len(newest_first)
+        return {
+            "runs": [summary(r) for r in chosen],
+            "next": chosen[-1]["runId"] if more and chosen else None,
+        }
+
+    def get(self, run_id: str) -> dict[str, Any] | None:
+        """Return one run as the Chats view shows it, or None if no run has that id."""
+        for record in reversed(self.records()):
+            if record["runId"] == run_id:
+                return detail(record)
+        return None
+
+
+def summary(record: dict[str, Any]) -> dict[str, Any]:
+    """The fields a row in the Chats list shows."""
+    settings = record.get("settings") or {}
+    return {
+        "runId": record["runId"],
+        "startedAt": record.get("startedAt"),
+        "question": record.get("question", ""),
+        "outcome": record.get("outcome"),
+        "mode": record.get("mode", "single"),
+        # None means the run could read every cluster the server served.
+        "clusters": settings.get("clusters"),
+        "model": settings.get("model"),
+        "agentVersion": record.get("agentVersion"),
+        "toolCalls": len(tool_calls(record)),
+    }
+
+
+def detail(record: dict[str, Any]) -> dict[str, Any]:
+    """A run with its answer, tool calls in call order, usage and settings."""
+    return {
+        **summary(record),
+        "answer": record.get("answer"),
+        "turns": record.get("turns"),
+        "durationSeconds": record.get("durationSeconds"),
+        "usage": record.get("usage"),
+        "settings": record.get("settings"),
+        "agentCommit": record.get("agentCommit"),
+        "agentDirty": record.get("agentDirty"),
+        "promptSha256": record.get("promptSha256"),
+        "tools": tool_calls(record),
+    }
+
+
+def tool_calls(record: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every tool call in the run with its result, in call order.
+
+    Single mode has one agent. Multi mode lists the orchestrator's calls to its
+    sub-agents, then each sub-agent's own tool calls under its name.
+    """
+    if record.get("mode") == "multi":
+        calls = _calls("orchestrator", record.get("messages") or [])
+        for run in record.get("subagents") or []:
+            calls += _calls(run.get("name", "sub-agent"), run.get("messages") or [])
+        return calls
+    return _calls(telemetry.AGENT_NAME, record.get("messages") or [])
+
+
+def _calls(agent: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    results = {
+        result["callId"]: result
+        for message in messages
+        if message.get("role") == "tool"
+        for result in message.get("results") or []
+    }
+    calls = []
+    for message in messages:
+        if message.get("role") != "assistant":
+            continue
+        for call in message.get("toolCalls") or []:
+            result = results.get(call.get("id"), {})
+            calls.append(
+                {
+                    "agent": agent,
+                    "name": call.get("name"),
+                    "arguments": call.get("arguments") or {},
+                    # None when the run ended before the call returned.
+                    "isError": result.get("isError"),
+                    "output": result.get("text"),
+                }
+            )
+    return calls
+
+
+def _matches(record: dict[str, Any], needle: str) -> bool:
+    if not needle:
+        return True
+    clusters = (record.get("settings") or {}).get("clusters") or []
+    return any(needle in text.casefold() for text in [record.get("question", ""), *clusters])
+
+
+def _parse(path: Path) -> list[dict[str, Any]]:
+    records = []
+    with path.open(encoding="utf-8") as lines:
+        for number, line in enumerate(lines, 1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                _log.warning("%s:%d is not JSON; skipped", path, number)
+                continue
+            if isinstance(record, dict) and isinstance(record.get("runId"), str):
+                records.append(record)
+            else:
+                _log.warning("%s:%d has no runId; skipped", path, number)
+    return records

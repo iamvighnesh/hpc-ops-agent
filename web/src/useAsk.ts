@@ -12,6 +12,8 @@ export interface Run {
   tools: ToolEvent[];
   answer: Answer | null;
   error: string | null;
+  // Set when the run was read back from the run file rather than streamed.
+  recorded?: { startedAt: string | null; durationSeconds: number | null; agentVersion: string | null };
 }
 
 export interface AskApi {
