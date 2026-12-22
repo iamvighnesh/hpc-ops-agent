@@ -93,6 +93,41 @@ def test_ask_streams_run_tool_and_answer_events_and_records_the_run(
     assert json.loads(record.read_text(encoding="utf-8"))["runId"] == run["runId"]
 
 
+def test_recorded_runs_are_listed_and_read_back(server_binary: Path, tmp_path: Path) -> None:
+    call = ToolCall("call_1", "get_job_queue", CLUSTER)
+    replies = [
+        AssistantMessage("", (call,), "tool_use", Usage(100, 20)),
+        AssistantMessage("rl-sweep-1 waits on quota.", usage=Usage(200, 40)),
+    ]
+    app = create_app(
+        _config(server_binary, tmp_path / "runs.jsonl"), model_factory=lambda: FakeModel(replies)
+    )
+    client = TestClient(app)
+    run_id = _events(client.post("/api/ask", json={"question": "Why?"}))[0][1]["runId"]
+
+    listed = client.get("/api/runs").json()
+    assert listed["next"] is None
+    assert [(r["runId"], r["question"], r["toolCalls"]) for r in listed["runs"]] == [
+        (run_id, "Why?", 1)
+    ]
+
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["answer"] == "rl-sweep-1 waits on quota."
+    assert run["clusters"] is None
+    [tool] = run["tools"]
+    assert (tool["agent"], tool["name"], tool["isError"]) == ("hpc-ops", "get_job_queue", False)
+    assert json.loads(tool["output"])["cluster"] == "scenario-default"
+
+    assert client.get("/api/runs/00000000-0000-0000-0000-000000000000").status_code == 404
+    assert client.get("/api/runs/not-a-run-id").status_code == 422
+    assert client.get("/api/runs", params={"limit": 0}).status_code == 422
+
+
+def test_runs_are_404_when_recording_is_off(tmp_path: Path) -> None:
+    client = TestClient(create_app(_config(tmp_path / "unused", None)))
+    assert client.get("/api/runs").status_code == 404
+
+
 def test_ask_in_multi_mode_names_the_subagent_on_tool_events(server_binary: Path) -> None:
     delegate = ToolCall("call_1", "ask_workload_and_cost", {"question": "Why?"})
     queue = ToolCall("call_2", "get_job_queue", CLUSTER)

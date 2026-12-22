@@ -10,7 +10,7 @@ An AI agent that answers operations questions about Kubernetes-based HPC and GPU
 | --- | --- | --- |
 | `mcp-server` | Go | MCP server exposing read-only cluster tools, with a live Kubernetes backend and a deterministic fake backend |
 | `agent` | Python | Orchestrator with two sub-agents and a provider-agnostic model interface |
-| `web` | TypeScript | React UI: fleet overview and streamed answers now; cluster scope, chats and Entra ID sign-in next |
+| `web` | TypeScript | React UI: fleet overview, cluster scope, streamed answers and past chats now; settings and Entra ID sign-in next |
 | `deploy` | YAML, shell | Local kind cluster with simulated GPU and spot nodes (KWOK) and Kueue; OpenCost later |
 
 ## Development
@@ -60,8 +60,12 @@ A simulated five-cluster fleet needs no credentials: [fleet.example.yaml](mcp-se
 | `GET /api/fleet` | Returns the latest read-only sweep: a card per cluster (health, pending workloads, GPUs) and the attention items |
 | `GET /api/clusters` | Lists the clusters the server serves, as `list_clusters` reports them; 503 if the server cannot start |
 | `POST /api/ask` | Takes `{"question", "mode", "clusters"}` and streams `run`, `tool`, `answer` or `error` as server-sent events |
+| `GET /api/runs` | Lists recorded runs from the run file, newest first, 50 a page; `q` filters on question and cluster names, `before` takes the `next` run id of the last page |
+| `GET /api/runs/{runId}` | Returns one recorded run: the answer, usage, settings, provenance, and each tool call with its output |
 
 `clusters` is optional. An unknown or repeated cluster name is rejected with 422 before the stream starts.
+
+The runs endpoints read the file that `--record` names and answer 404 when the API runs with `--no-record`. They read every run in the file, including runs from `hpc-ops ask`, and reread it only when its size or modification time changes. A malformed line is skipped with a warning.
 
 `hpc-ops serve` sweeps every cluster at start and then every 5 minutes (`--sweep-interval SECONDS`, or `--no-sweep` to turn it off). The sweep calls four read-only tools and applies fixed rules, with no model calls ([ADR 0003](docs/adr/0003-multi-cluster-and-sweep.md)):
 

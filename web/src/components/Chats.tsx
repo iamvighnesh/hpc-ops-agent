@@ -1,0 +1,176 @@
+import { useEffect, useRef, useState } from "react";
+
+import type { AskRequest } from "../api";
+import { clustersText, outcomeTone, runFromRecord, whenText } from "../chats";
+import { chatHref, hrefFor } from "../route";
+import type { Theme } from "../theme";
+import { useRun, useRuns } from "../useRuns";
+import { AnswerPanel, Notice, Question } from "./AskView";
+import styles from "./Chats.module.css";
+
+/** Every recorded run, newest first, with a search over questions and cluster names. */
+export function ChatsList({ now }: { now: Date }) {
+  const [query, setQuery] = useState("");
+  const { state, loadMore } = useRuns(query);
+  const search = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    // ⌘K (Ctrl+K off the Mac) jumps to the search box.
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        search.current?.focus();
+        search.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <main className={`${styles.main} view`}>
+      <div className={styles.head}>
+        <div>
+          <h1>Chats</h1>
+          <p>Every question the agent answered while run recording was on, read from the run file.</p>
+        </div>
+        <label className={styles.search}>
+          <input
+            ref={search}
+            aria-label="Search chats"
+            type="search"
+            value={query}
+            maxLength={200}
+            placeholder="Search questions and clusters"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <kbd aria-hidden="true">⌘K</kbd>
+        </label>
+      </div>
+      {state.kind === "loading" && <ListSkeleton />}
+      {state.kind === "off" && (
+        <p className={styles.empty} role="status">
+          Run recording is off on this server, so there are no chats to list. Start the API without <code>--no-record</code> to keep them.
+        </p>
+      )}
+      {state.kind === "error" && (
+        <p className={styles.empty} role="alert">
+          {state.message}
+        </p>
+      )}
+      {state.kind === "ok" && state.runs.length === 0 && (
+        <p className={styles.empty} role="status">
+          {query.trim() ? `No chats match “${query.trim()}”.` : "No chats yet. Questions asked from Home show up here once they finish."}
+        </p>
+      )}
+      {state.kind === "ok" && state.runs.length > 0 && (
+        <>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th scope="col">Question</th>
+                <th scope="col">Clusters</th>
+                <th scope="col">When</th>
+                <th scope="col">Agent</th>
+                <th scope="col">Outcome</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.runs.map((run, i) => (
+                <tr key={run.runId} className="stagger" style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
+                  <td>
+                    <a href={chatHref(run.runId)} className={styles.question}>
+                      {run.question}
+                    </a>
+                    <span className={`${styles.runid} mono`}>{run.runId}</span>
+                  </td>
+                  <td title={run.clusters?.join(", ")}>{clustersText(run.clusters)}</td>
+                  <td>
+                    <time dateTime={run.startedAt ?? undefined}>{whenText(run.startedAt, now)}</time>
+                  </td>
+                  <td>{run.mode === "multi" ? "Multi-agent" : "Single agent"}</td>
+                  <td>
+                    <span className={`${styles.outcome} ${styles[outcomeTone(run)]}`}>{run.outcome ?? "unknown"}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {state.next && (
+            <button type="button" className={`${styles.more} tac hv`} onClick={loadMore} disabled={state.loadingMore}>
+              {state.loadingMore ? "Loading…" : "Load older chats"}
+            </button>
+          )}
+        </>
+      )}
+    </main>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div className={styles.skels} aria-busy="true" aria-label="Loading chats">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <span key={i} className="skel" style={{ height: 52, borderRadius: 10 }} />
+      ))}
+    </div>
+  );
+}
+
+/** A recorded run, read only, with a way to ask the same question again as a new run. */
+export function ChatView({
+  runId,
+  theme,
+  onAskAgain,
+}: {
+  runId: string;
+  theme: Theme;
+  onAskAgain: (request: AskRequest) => void;
+}) {
+  const state = useRun(runId);
+  const run = state.kind === "ok" ? runFromRecord(state.run) : null;
+
+  return (
+    <div className={styles.page}>
+      <main className={`${styles.chat} view`}>
+        <a href={hrefFor("chats")} className={`${styles.back} hv`}>
+          ← All chats
+        </a>
+        {state.kind === "loading" && <ListSkeleton />}
+        {state.kind === "missing" && (
+          <p className={styles.empty} role="status">
+            The run file has no run with this id. It may have been removed, or the server reads a different file.
+          </p>
+        )}
+        {state.kind === "off" && (
+          <p className={styles.empty} role="status">
+            Run recording is off on this server, so past chats cannot be read back.
+          </p>
+        )}
+        {state.kind === "error" && (
+          <p className={styles.empty} role="alert">
+            {state.message}
+          </p>
+        )}
+        {run && <Question run={run} />}
+        {run && run.answer && <AnswerPanel run={run} theme={theme} />}
+        {run && !run.answer && (
+          <Notice tone="error" title="This run has no answer" onRetry={() => onAskAgain(run.request)} retryLabel="Ask again">
+            {run.error}
+          </Notice>
+        )}
+      </main>
+      {run && (
+        <div className={styles.bar}>
+          <p>
+            Ask again runs the same question against {run.request.clusters ? run.request.clusters.join(", ") : "every cluster"} as a new
+            run, on the data the clusters report now.
+          </p>
+          <button type="button" className={`${styles.again} tac`} onClick={() => onAskAgain(run.request)}>
+            Ask again
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

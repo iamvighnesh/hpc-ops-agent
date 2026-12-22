@@ -55,7 +55,7 @@ export function AskView({
   );
 }
 
-function Question({ run }: { run: Run }) {
+export function Question({ run }: { run: Run }) {
   const clusters = run.started?.clusters ?? run.request.clusters ?? null;
   const scope = [
     clusters ? clusters.join(", ") : "All clusters",
@@ -91,7 +91,7 @@ function Working({ run }: { run: Run }) {
   );
 }
 
-function ToolList({ tools, pending = false }: { tools: ToolEvent[]; pending?: boolean }) {
+export function ToolList({ tools, pending = false }: { tools: ToolEvent[]; pending?: boolean }) {
   return (
     <ul className={styles.tools}>
       {tools.map((tool, i) => (
@@ -109,6 +109,12 @@ function ToolList({ tools, pending = false }: { tools: ToolEvent[]; pending?: bo
           <span className={styles.agent}>{tool.agent}</span>
           <code>{tool.name}</code>
           {typeof tool.arguments.cluster === "string" && <span className={styles.cluster}>{tool.arguments.cluster}</span>}
+          {tool.output != null && (
+            <details className={styles.output}>
+              <summary>Output</summary>
+              <pre className="mono">{prettyOutput(tool.output)}</pre>
+            </details>
+          )}
         </li>
       ))}
       {pending && (
@@ -122,7 +128,7 @@ function ToolList({ tools, pending = false }: { tools: ToolEvent[]; pending?: bo
   );
 }
 
-function AnswerPanel({ run, theme }: { run: Run; theme: Theme }) {
+export function AnswerPanel({ run, theme }: { run: Run; theme: Theme }) {
   const [tab, setTab] = useState<Tab>("Answer");
   const answer = run.answer!;
   useEffect(() => setTab("Answer"), [answer.runId]);
@@ -150,7 +156,11 @@ function AnswerPanel({ run, theme }: { run: Run; theme: Theme }) {
       )}
       {tab === "Tool calls" && (
         <div className={`${styles.body} handoff`} role="tabpanel" aria-label="Tool calls">
-          <p className={styles.note}>Listed in the order they finished. Calls in one model turn run at the same time.</p>
+          <p className={styles.note}>
+            {run.recorded
+              ? "Listed in the order the model asked for them, from the run record."
+              : "Listed in the order they finished. Calls in one model turn run at the same time."}
+          </p>
           <ToolList tools={run.tools} />
         </div>
       )}
@@ -171,8 +181,21 @@ function AnswerPanel({ run, theme }: { run: Run; theme: Theme }) {
             <dd>
               {answer.usage.inputTokens.toLocaleString()} in · {answer.usage.outputTokens.toLocaleString()} out
             </dd>
-            <dt>Recorded</dt>
-            <dd>{answer.recorded ? "Yes, in the run record" : "No"}</dd>
+            {run.recorded ? (
+              <>
+                <dt>Started</dt>
+                <dd>{run.recorded.startedAt ? new Date(run.recorded.startedAt).toLocaleString("en-GB") : "unknown"}</dd>
+                <dt>Duration</dt>
+                <dd>{run.recorded.durationSeconds === null ? "unknown" : `${run.recorded.durationSeconds.toFixed(1)} s`}</dd>
+                <dt>Agent version</dt>
+                <dd className="mono">{run.recorded.agentVersion ?? "unknown"}</dd>
+              </>
+            ) : (
+              <>
+                <dt>Recorded</dt>
+                <dd>{answer.recorded ? "Yes, in the run record" : "No"}</dd>
+              </>
+            )}
           </dl>
         </div>
       )}
@@ -180,16 +203,18 @@ function AnswerPanel({ run, theme }: { run: Run; theme: Theme }) {
   );
 }
 
-function Notice({
+export function Notice({
   tone,
   title,
   children,
   onRetry,
+  retryLabel = "Retry",
 }: {
   tone: "error" | "stopped";
   title: string;
   children: ReactNode;
   onRetry: () => void;
+  retryLabel?: string;
 }) {
   return (
     <section role={tone === "error" ? "alert" : "status"} className={`${styles.panel} ${styles.notice} handoff`}>
@@ -199,7 +224,7 @@ function Notice({
         <p>{children}</p>
       </div>
       <button type="button" className="tac hv" onClick={onRetry}>
-        Retry
+        {retryLabel}
       </button>
     </section>
   );
@@ -211,6 +236,15 @@ function followUpPlaceholder(clusters: string[] | undefined): string {
 
 function toolsSoFar(tools: ToolEvent[]): string {
   return tools.length === 0 ? "No tool calls had finished." : `${plural(tools.length, "tool call")} had finished.`;
+}
+
+/** JSON tool output, indented; any other text as it came. */
+function prettyOutput(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
 }
 
 function plural(n: number, word: string): string {

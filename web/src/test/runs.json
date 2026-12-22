@@ -1,0 +1,44 @@
+{
+  "runs": [
+    {
+      "runId": "a45333e8-9bd3-48ea-b8b1-91650b0abdcf",
+      "startedAt": "2026-12-22T12:53:53+00:00",
+      "question": "Why is rl-sweep-1 still pending?",
+      "outcome": "max_tokens",
+      "mode": "single",
+      "clusters": [
+        "train-uksouth",
+        "research-eastus",
+        "dev-uksouth"
+      ],
+      "model": "claude-opus-5-5",
+      "agentVersion": "0.12.0",
+      "toolCalls": 1
+    },
+    {
+      "runId": "460f164b-30c1-4899-bb96-6545d6918398",
+      "startedAt": "2026-12-22T12:53:53+00:00",
+      "question": "Where are we wasting GPU money?",
+      "outcome": "answered",
+      "mode": "multi",
+      "clusters": null,
+      "model": "claude-opus-5-5",
+      "agentVersion": "0.12.0",
+      "toolCalls": 3
+    },
+    {
+      "runId": "8044314e-337e-4a1a-b7fb-49542a78959c",
+      "startedAt": "2026-12-22T12:53:53+00:00",
+      "question": "Which GPU pools on train-uksouth are free right now?",
+      "outcome": "answered",
+      "mode": "single",
+      "clusters": [
+        "train-uksouth"
+      ],
+      "model": "claude-opus-5-5",
+      "agentVersion": "0.12.0",
+      "toolCalls": 1
+    }
+  ],
+  "next": null
+}

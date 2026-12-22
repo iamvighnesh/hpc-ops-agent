@@ -75,6 +75,7 @@
 
 .tools li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   min-height: 40px;
@@ -107,6 +108,34 @@
   color: var(--accent);
   font-family: var(--font-mono);
   font-size: 12px;
+}
+
+.output {
+  flex-basis: 100%;
+  padding-bottom: 10px;
+  padding-left: 30px;
+}
+
+.output summary {
+  width: max-content;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.output summary:hover {
+  color: var(--ink);
+}
+
+.output pre {
+  max-height: 320px;
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  overflow: auto;
+  background: var(--chip);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .err {
