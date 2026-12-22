@@ -73,14 +73,16 @@ export function Question({ run }: { run: Run }) {
 }
 
 function Working({ run }: { run: Run }) {
-  const status = run.tools.length === 0 ? "Reading the question…" : "Checking the clusters…";
+  // Tool events arrive only when a call finishes, so the view cannot tell the model
+  // thinking from a tool still running; "Thinking" covers both without claiming either.
+  const status = "Thinking…";
   return (
     <section className={styles.panel} aria-live="polite" aria-busy="true" aria-label="Working">
       <div className={styles.status}>
         <p className="mono">{status}</p>
         <span>{plural(run.tools.length, "tool call")} finished</span>
       </div>
-      <ToolList tools={run.tools} pending />
+      <ToolList tools={run.tools} showAgent={isMulti(run)} pending />
       <div className={styles.skels} aria-hidden="true">
         <span className="skel" style={{ width: "72%", height: 16 }} />
         <span className="skel" style={{ height: 12 }} />
@@ -91,7 +93,16 @@ function Working({ run }: { run: Run }) {
   );
 }
 
-export function ToolList({ tools, pending = false }: { tools: ToolEvent[]; pending?: boolean }) {
+export function ToolList({
+  tools,
+  showAgent,
+  pending = false,
+}: {
+  tools: ToolEvent[];
+  // Only multi mode has more than one agent, so single mode leaves the column out.
+  showAgent: boolean;
+  pending?: boolean;
+}) {
   return (
     <ul className={styles.tools}>
       {tools.map((tool, i) => (
@@ -106,7 +117,7 @@ export function ToolList({ tools, pending = false }: { tools: ToolEvent[]; pendi
               <path d="M5.2 9.3l2.4 2.4 5-5.3" stroke="var(--ok)" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           )}
-          <span className={styles.agent}>{tool.agent}</span>
+          {showAgent && <span className={styles.agent}>{tool.agent}</span>}
           <code>{tool.name}</code>
           {typeof tool.arguments.cluster === "string" && <span className={styles.cluster}>{tool.arguments.cluster}</span>}
           {tool.output != null && (
@@ -161,7 +172,7 @@ export function AnswerPanel({ run, theme }: { run: Run; theme: Theme }) {
               ? "Listed in the order the model asked for them, from the run record."
               : "Listed in the order they finished. Calls in one model turn run at the same time."}
           </p>
-          <ToolList tools={run.tools} />
+          <ToolList tools={run.tools} showAgent={isMulti(run)} />
         </div>
       )}
       {tab === "Run details" && (
@@ -236,6 +247,10 @@ function followUpPlaceholder(clusters: string[] | undefined): string {
 
 function toolsSoFar(tools: ToolEvent[]): string {
   return tools.length === 0 ? "No tool calls had finished." : `${plural(tools.length, "tool call")} had finished.`;
+}
+
+function isMulti(run: Run): boolean {
+  return (run.started?.mode ?? run.request.mode) === "multi";
 }
 
 /** JSON tool output, indented; any other text as it came. */

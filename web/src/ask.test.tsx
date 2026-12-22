@@ -90,6 +90,26 @@ describe("ask flow", () => {
     expect(bodies[1]).toEqual({ question: "And now?", mode: "single", clusters: [item.cluster] });
   });
 
+  it("names the agent of each tool call in multi mode", async () => {
+    const user = userEvent.setup();
+    stubApi(() =>
+      sseResponse([
+        sse("run", { ...RUN, mode: "multi" }),
+        sse("tool", { ...TOOL, agent: "workload-and-cost" }),
+        sse("answer", ANSWER),
+      ]),
+    );
+    localStorage.setItem("hpcops-mode", "multi");
+    render(<App />);
+    await screen.findByRole("region", { name: "Clusters" });
+    await user.type(screen.getByRole("textbox", { name: "Question" }), "Why?{Enter}");
+
+    const answer = await screen.findByRole("region", { name: "Answer" });
+    await user.click(within(answer).getByRole("tab", { name: "Tool calls" }));
+    expect(within(answer).getByText("workload-and-cost")).toBeInTheDocument();
+    localStorage.removeItem("hpcops-mode");
+  });
+
   it("stops a running question and offers a retry", async () => {
     const user = userEvent.setup();
     const fetch = stubApi((init) => openStream(init, [sse("run", RUN), sse("tool", TOOL)]));
@@ -97,6 +117,10 @@ describe("ask flow", () => {
     await screen.findByRole("region", { name: "Clusters" });
     await user.type(screen.getByRole("textbox", { name: "Question" }), "Why?{Enter}");
     expect(await screen.findByText("1 tool call finished")).toBeInTheDocument();
+    const working = screen.getByRole("region", { name: "Working" });
+    expect(within(working).getByText("Thinking…")).toBeInTheDocument();
+    // One agent answers in single mode, so its name is not repeated on every row.
+    expect(within(working).queryByText("hpc-ops")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Stop" }));
 
