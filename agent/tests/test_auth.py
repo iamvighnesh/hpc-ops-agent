@@ -9,36 +9,62 @@ from fastapi.testclient import TestClient
 
 from hpc_ops.api import create_app
 from hpc_ops.auth import (
-    API_CLIENT_ENV,
-    SPA_CLIENT_ENV,
-    TENANT_ENV,
-    EntraConfig,
+    AUDIENCE_ENV,
+    CLIENT_ENV,
+    ISSUER_ENV,
+    KEY_REFRESH_SECONDS,
+    REQUIRED_SCOPE_ENV,
+    SCOPES_ENV,
+    SEND_AUDIENCE_ENV,
     InvalidToken,
     KeysUnavailable,
     MissingScope,
+    OidcConfig,
     TokenVerifier,
     User,
 )
 from hpc_ops.run_record import RunSettings
 from hpc_ops.service import AskConfig
 
-CONFIG = EntraConfig(
-    tenant_id="11111111-1111-1111-1111-111111111111",
-    api_client_id="22222222-2222-2222-2222-222222222222",
-    spa_client_id="33333333-3333-3333-3333-333333333333",
+TENANT = "11111111-1111-1111-1111-111111111111"
+API_CLIENT = "22222222-2222-2222-2222-222222222222"
+SPA_CLIENT = "33333333-3333-3333-3333-333333333333"
+
+
+def entra_config() -> OidcConfig:
+    """Microsoft Entra ID set up as docs/sign-in.md describes, read from the environment."""
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv(ISSUER_ENV, f"https://login.microsoftonline.com/{TENANT}/v2.0")
+        env.setenv(CLIENT_ENV, SPA_CLIENT)
+        env.setenv(AUDIENCE_ENV, API_CLIENT)
+        env.setenv(SCOPES_ENV, f"offline_access api://{API_CLIENT}/access_as_user")
+        env.setenv(REQUIRED_SCOPE_ENV, "access_as_user")
+        return OidcConfig.from_environment()
+
+
+ENTRA = entra_config()
+# An IdP like Keycloak or Auth0: its own issuer and audience, scopes in a "scope" claim.
+GENERIC = OidcConfig(
+    issuer="https://idp.example/realms/hpc",
+    client_id="hpc-ops-web",
+    audience="hpc-ops-api",
+    scopes=("hpc-ops",),
+    required_scope="hpc-ops",
 )
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+PUBLIC_JWK = jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
 
 
-def token(key: Any = KEY, **changes: Any) -> str:
+def token(key: Any = KEY, algorithm: str = "RS256", **changes: Any) -> str:
     """A v2.0 access token as Entra issues one for this API, with any claim changed or removed."""
     now = int(time.time())
     claims: dict[str, Any] = {
-        "aud": CONFIG.api_client_id,
-        "iss": CONFIG.issuer,
-        "tid": CONFIG.tenant_id,
+        "aud": API_CLIENT,
+        "iss": ENTRA.issuer,
+        "tid": TENANT,
         "oid": "44444444-4444-4444-4444-444444444444",
+        "sub": "per-app-subject",
         "name": "Ada Lovelace",
         "preferred_username": "ada@example.com",
         "scp": "access_as_user",
@@ -49,15 +75,94 @@ def token(key: Any = KEY, **changes: Any) -> str:
     }
     claims.update(changes)
     claims = {name: value for name, value in claims.items() if value is not None}
-    return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test"})
+    return jwt.encode(claims, key, algorithm=algorithm, headers={"kid": "test"})
 
 
-VERIFIER = TokenVerifier(CONFIG, signing_key=lambda _token: KEY.public_key())
+def generic_token(**changes: Any) -> str:
+    """An access token as a Keycloak-style IdP issues one: no oid or scp, scope instead."""
+    defaults: dict[str, Any] = {
+        "aud": GENERIC.audience,
+        "iss": GENERIC.issuer,
+        "sub": "f1e2d3",
+        "email": "grace@example.com",
+        "preferred_username": None,
+        "scope": "openid profile hpc-ops",
+        "tid": None,
+        "oid": None,
+        "scp": None,
+        "nbf": None,
+    }
+    return token(**{**defaults, **changes})
+
+
+def local(config: OidcConfig) -> TokenVerifier:
+    return TokenVerifier(config, signing_key=lambda _token: KEY.public_key())
+
+
+VERIFIER = local(ENTRA)
+
+
+def test_an_entra_issuer_is_named_microsoft() -> None:
+    assert ENTRA.provider == "entra"
+    assert ENTRA.display_name == "Microsoft"
+    assert ENTRA.request_scope == (
+        f"openid profile offline_access api://{API_CLIENT}/access_as_user"
+    )
+    assert GENERIC.provider == "oidc"
+    assert GENERIC.display_name == "idp.example"
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["login.microsoftonline.com", "login.microsoftonline.us", "login.partner.microsoftonline.cn"],
+    ids=["global", "us-government", "china"],
+)
+def test_entra_national_clouds_are_named_microsoft(host: str) -> None:
+    config = OidcConfig(f"https://{host}/{TENANT}/v2.0", SPA_CLIENT, API_CLIENT)
+    assert (config.provider, config.display_name) == ("entra", "Microsoft")
+
+
+def _entra_env(monkeypatch: pytest.MonkeyPatch, scopes: str, audience: str = API_CLIENT) -> None:
+    monkeypatch.setenv(ISSUER_ENV, ENTRA.issuer)
+    monkeypatch.setenv(CLIENT_ENV, SPA_CLIENT)
+    monkeypatch.setenv(AUDIENCE_ENV, audience)
+    monkeypatch.setenv(SCOPES_ENV, scopes)
+    monkeypatch.setenv(REQUIRED_SCOPE_ENV, "access_as_user")
+
+
+@pytest.mark.parametrize(
+    "scopes",
+    ["offline_access", "offline_access api://other/read", "access_as_users"],
+    ids=["no api scope", "another scope", "near miss"],
+)
+def test_entra_must_ask_for_the_required_scope(
+    scopes: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _entra_env(monkeypatch, scopes)
+    with pytest.raises(
+        ValueError, match=r"never asks for it; add api://<API client id>/access_as_user"
+    ):
+        OidcConfig.from_environment()
+
+
+def test_entra_warns_about_an_api_uri_audience(monkeypatch: pytest.MonkeyPatch) -> None:
+    _entra_env(monkeypatch, f"api://{API_CLIENT}/access_as_user", audience=f"api://{API_CLIENT}")
+    (warning,) = OidcConfig.from_environment().warnings()
+    assert "bare client id" in warning
+    assert ENTRA.warnings() == []
+
+
+def test_other_idps_only_warn_when_the_required_scope_is_not_asked_for() -> None:
+    # Keycloak can add a default client scope the sign-in never asked for.
+    keycloak = OidcConfig(GENERIC.issuer, "web", "api", required_scope="hpc-ops")
+    (warning,) = keycloak.warnings()
+    assert "does not ask for the required scope hpc-ops" in warning
+    assert GENERIC.warnings() == []
 
 
 def test_a_valid_token_names_the_user() -> None:
     assert VERIFIER.verify(token()) == User(
-        object_id="44444444-4444-4444-4444-444444444444",
+        subject="44444444-4444-4444-4444-444444444444",
         name="Ada Lovelace",
         username="ada@example.com",
     )
@@ -67,12 +172,15 @@ def test_a_valid_token_names_the_user() -> None:
     "bad",
     [
         pytest.param(token(OTHER_KEY), id="signed by another key"),
-        pytest.param(token(aud="api://" + CONFIG.api_client_id), id="v1.0 audience"),
-        pytest.param(token(aud=CONFIG.spa_client_id), id="token for the web UI"),
-        pytest.param(token(iss="https://sts.windows.net/x/"), id="v1.0 issuer"),
-        pytest.param(token(tid="55555555-5555-5555-5555-555555555555"), id="other tenant"),
+        pytest.param(token("a-shared-secret-of-32-bytes-long", "HS256"), id="symmetric"),
+        pytest.param(token(aud="api://" + API_CLIENT), id="v1.0 audience"),
+        pytest.param(token(aud=SPA_CLIENT), id="token for the web UI"),
+        pytest.param(token(iss=f"https://sts.windows.net/{TENANT}/"), id="v1.0 issuer"),
+        pytest.param(
+            token(iss="https://login.microsoftonline.com/other-tenant/v2.0"), id="other tenant"
+        ),
         pytest.param(token(exp=int(time.time()) - 120), id="expired"),
-        pytest.param(token(oid=None), id="no object id"),
+        pytest.param(token(sub=None), id="no subject"),
         pytest.param("not-a-jwt", id="malformed"),
     ],
 )
@@ -92,32 +200,116 @@ def test_none_algorithm_is_rejected() -> None:
         VERIFIER.verify(unsigned)
 
 
-def test_load_keys_fetches_the_tenants_signing_keys_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    public = jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
-    fetched: list[str] = []
+@pytest.mark.parametrize("scope", ["openid hpc-ops", ["openid", "hpc-ops"]], ids=["string", "list"])
+def test_other_idps_put_scopes_in_a_scope_claim(scope: str | list[str]) -> None:
+    user = local(GENERIC).verify(generic_token(scope=scope))
+    assert user == User(subject="f1e2d3", name="Ada Lovelace", username="grace@example.com")
+    with pytest.raises(MissingScope):
+        local(GENERIC).verify(generic_token(scope="openid"))
 
-    def fetch_data(client: jwt.PyJWKClient) -> dict[str, Any]:
-        fetched.append(client.uri)
-        return {"keys": [{**public, "kid": "test", "use": "sig"}]}
 
-    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", fetch_data)
-    verifier = TokenVerifier(CONFIG)
+def test_without_a_required_scope_any_token_for_the_audience_passes() -> None:
+    open_scope = OidcConfig(issuer=GENERIC.issuer, client_id="web", audience=GENERIC.audience)
+    assert local(open_scope).verify(generic_token(scope=None)).subject == "f1e2d3"
+
+
+class FakeIdp:
+    """Serves a discovery document and a key set, and records what was fetched."""
+
+    def __init__(self, config: OidcConfig, **document: Any) -> None:
+        self.fetched: list[str] = []
+        self.document = {"issuer": config.issuer, "jwks_uri": "https://idp.example/keys"}
+        self.document.update(document)
+
+    def fetch(self, url: str) -> Any:
+        self.fetched.append(url)
+        return self.document
+
+    def fetch_keys(self, client: jwt.PyJWKClient) -> dict[str, Any]:
+        self.fetched.append(client.uri)
+        return {"keys": [{**PUBLIC_JWK, "kid": "test", "use": "sig"}]}
+
+
+def test_load_keys_reads_the_discovery_document_then_the_keys_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    idp = FakeIdp(ENTRA)
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", lambda client: idp.fetch_keys(client))
+    verifier = TokenVerifier(ENTRA, fetch=idp.fetch)
 
     assert verifier.load_keys() == 1
-    assert fetched == [CONFIG.jwks_uri]
+    expected = [
+        f"https://login.microsoftonline.com/{TENANT}/v2.0/.well-known/openid-configuration",
+        "https://idp.example/keys",
+    ]
+    assert idp.fetched == expected
     # The first request reuses the keys fetched at start.
-    assert verifier.verify(token()).object_id
-    assert fetched == [CONFIG.jwks_uri]
+    assert verifier.verify(token()).subject
+    assert idp.fetched == expected
 
 
-def test_load_keys_says_when_the_keys_cannot_be_fetched(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fetch_data(_client: jwt.PyJWKClient) -> dict[str, Any]:
-        raise jwt.PyJWKClientConnectionError("connection refused")
+def test_verify_loads_the_keys_when_start_did_not(monkeypatch: pytest.MonkeyPatch) -> None:
+    idp = FakeIdp(ENTRA)
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", lambda client: idp.fetch_keys(client))
 
-    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", fetch_data)
+    assert TokenVerifier(ENTRA, fetch=idp.fetch).verify(token()).name == "Ada Lovelace"
 
-    with pytest.raises(KeysUnavailable, match="keys: connection refused"):
-        TokenVerifier(CONFIG).load_keys()
+
+@pytest.mark.parametrize(
+    ("document", "message"),
+    [
+        pytest.param({"issuer": "https://evil.example/"}, "names issuer", id="other issuer"),
+        pytest.param({"jwks_uri": None}, "has no jwks_uri", id="no key set"),
+        pytest.param({"jwks_uri": "http://idp.example/keys"}, "https URL", id="plain http"),
+    ],
+)
+def test_load_keys_rejects_a_bad_discovery_document(document: dict[str, Any], message: str) -> None:
+    idp = FakeIdp(ENTRA, **document)
+    with pytest.raises(KeysUnavailable, match=message):
+        TokenVerifier(ENTRA, fetch=idp.fetch).load_keys()
+
+
+def test_load_keys_says_when_the_idp_cannot_be_reached(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unreachable(_url: str) -> Any:
+        raise OSError("connection refused")
+
+    with pytest.raises(KeysUnavailable, match=r"cannot read .*: connection refused"):
+        TokenVerifier(ENTRA, fetch=unreachable).load_keys()
+
+    def no_keys(_client: jwt.PyJWKClient) -> dict[str, Any]:
+        raise jwt.PyJWKClientConnectionError("timed out")
+
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", no_keys)
+    with pytest.raises(KeysUnavailable, match="keys: timed out"):
+        TokenVerifier(ENTRA, fetch=FakeIdp(ENTRA).fetch).load_keys()
+
+
+def test_a_reused_key_id_refetches_the_keys_at_most_once_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    idp = FakeIdp(ENTRA)
+    keys = [PUBLIC_JWK]
+    fetches: list[int] = []
+
+    def fetch_keys(_client: jwt.PyJWKClient) -> dict[str, Any]:
+        fetches.append(1)
+        return {"keys": [{**keys[0], "kid": "test", "use": "sig"}]}
+
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", fetch_keys)
+    now = [1000.0]
+    verifier = TokenVerifier(ENTRA, fetch=idp.fetch, clock=lambda: now[0])
+    verifier.load_keys()
+
+    # The IdP restarts with a new key under the same key id.
+    keys[0] = jwt.algorithms.RSAAlgorithm.to_jwk(OTHER_KEY.public_key(), as_dict=True)
+    now[0] += KEY_REFRESH_SECONDS
+    assert verifier.verify(token(OTHER_KEY)).subject
+    assert len(fetches) == 2
+
+    # A forged token right after gets no refetch, so it cannot make the API hammer the IdP.
+    with pytest.raises(InvalidToken, match="Signature verification failed"):
+        verifier.verify(token())
+    assert len(fetches) == 2
 
 
 def test_load_keys_has_nothing_to_fetch_with_a_local_key() -> None:
@@ -125,21 +317,61 @@ def test_load_keys_has_nothing_to_fetch_with_a_local_key() -> None:
 
 
 def test_config_names_every_missing_environment_variable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(TENANT_ENV, CONFIG.tenant_id)
-    monkeypatch.delenv(API_CLIENT_ENV, raising=False)
-    monkeypatch.setenv(SPA_CLIENT_ENV, " ")
-    with pytest.raises(ValueError, match=f"{API_CLIENT_ENV}, {SPA_CLIENT_ENV}"):
-        EntraConfig.from_environment()
+    monkeypatch.setenv(ISSUER_ENV, "https://idp.example")
+    monkeypatch.delenv(CLIENT_ENV, raising=False)
+    monkeypatch.setenv(AUDIENCE_ENV, " ")
+    with pytest.raises(ValueError, match=f"oidc needs {CLIENT_ENV}, {AUDIENCE_ENV}"):
+        OidcConfig.from_environment()
 
 
-def _client(tmp_path: Path, auth: EntraConfig | None = CONFIG) -> TestClient:
+def test_generic_config_reads_the_optional_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ISSUER_ENV, "https://tenant.auth0.example/")
+    monkeypatch.setenv(CLIENT_ENV, "web")
+    monkeypatch.setenv(AUDIENCE_ENV, "https://hpc-ops/api")
+    monkeypatch.setenv(SCOPES_ENV, "offline_access  read:clusters")
+    monkeypatch.setenv(REQUIRED_SCOPE_ENV, "read:clusters")
+    monkeypatch.setenv(SEND_AUDIENCE_ENV, "true")
+
+    config = OidcConfig.from_environment()
+    assert config.request_scope == "openid profile offline_access read:clusters"
+    assert config.required_scope == "read:clusters"
+    assert config.send_audience
+    assert config.display_name == "tenant.auth0.example"
+    assert config.discovery_url == "https://tenant.auth0.example/.well-known/openid-configuration"
+
+
+@pytest.mark.parametrize(
+    ("issuer", "ok"),
+    [
+        ("https://idp.example", True),
+        ("http://localhost:8080/realms/hpc", True),
+        ("http://idp.example", False),
+        ("idp.example", False),
+    ],
+)
+def test_the_issuer_must_be_https_except_on_this_machine(
+    issuer: str, ok: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(ISSUER_ENV, issuer)
+    monkeypatch.setenv(CLIENT_ENV, "web")
+    monkeypatch.setenv(AUDIENCE_ENV, "api")
+    if ok:
+        assert OidcConfig.from_environment().issuer == issuer
+    else:
+        with pytest.raises(ValueError, match="https URL"):
+            OidcConfig.from_environment()
+
+
+def _client(
+    tmp_path: Path, auth: OidcConfig | None = ENTRA, verifier: TokenVerifier | None = VERIFIER
+) -> TestClient:
     config = AskConfig(
         server=str(tmp_path / "unused"),
         server_args=(),
         settings=RunSettings(model="fake", effort="high", max_turns=10),
         record=None,
     )
-    return TestClient(create_app(config, auth=auth, verifier=VERIFIER if auth else None))
+    return TestClient(create_app(config, auth=auth, verifier=verifier if auth else None))
 
 
 def test_with_auth_on_endpoints_need_a_valid_token(tmp_path: Path) -> None:
@@ -160,6 +392,18 @@ def test_with_auth_on_endpoints_need_a_valid_token(tmp_path: Path) -> None:
     assert get(token(OTHER_KEY)) == 401
     assert get(token(scp="User.Read")) == 403
     assert get(token()) == 200
+    settings = client.get("/api/settings", headers={"Authorization": f"Bearer {token()}"})
+    assert settings.json()["auth"] == "oidc"
+    assert settings.json()["authIssuer"] == ENTRA.issuer
+
+
+def test_without_the_idps_keys_requests_get_503(tmp_path: Path) -> None:
+    def unreachable(_url: str) -> Any:
+        raise OSError("connection refused")
+
+    client = _client(tmp_path, verifier=TokenVerifier(ENTRA, fetch=unreachable))
+    response = client.get("/api/settings", headers={"Authorization": f"Bearer {token()}"})
+    assert response.status_code == 503
 
 
 def test_with_auth_on_health_and_auth_config_stay_open(tmp_path: Path) -> None:
@@ -167,15 +411,33 @@ def test_with_auth_on_health_and_auth_config_stay_open(tmp_path: Path) -> None:
 
     assert client.get("/api/health").status_code == 200
     assert client.get("/api/auth/config").json() == {
-        "mode": "entra",
-        "tenantId": CONFIG.tenant_id,
-        "clientId": CONFIG.spa_client_id,
-        "scope": f"api://{CONFIG.api_client_id}/access_as_user",
+        "mode": "oidc",
+        "provider": "entra",
+        "providerName": "Microsoft",
+        "issuer": ENTRA.issuer,
+        "clientId": SPA_CLIENT,
+        "scope": f"openid profile offline_access api://{API_CLIENT}/access_as_user",
     }
+
+
+def test_auth_config_sends_the_audience_when_the_idp_needs_it(tmp_path: Path) -> None:
+    auth0 = OidcConfig(
+        issuer="https://tenant.auth0.example/",
+        client_id="web",
+        audience="https://hpc-ops/api",
+        send_audience=True,
+        provider_name="Auth0",
+    )
+    config = _client(tmp_path, auth=auth0, verifier=local(auth0)).get("/api/auth/config").json()
+    assert config["audience"] == "https://hpc-ops/api"
+    assert config["providerName"] == "Auth0"
+    assert config["provider"] == "oidc"
 
 
 def test_with_auth_off_nothing_needs_a_token(tmp_path: Path) -> None:
     client = _client(tmp_path, auth=None)
 
     assert client.get("/api/auth/config").json() == {"mode": "off"}
-    assert client.get("/api/settings").json()["auth"] == "off"
+    settings = client.get("/api/settings").json()
+    assert settings["auth"] == "off"
+    assert settings["authIssuer"] is None

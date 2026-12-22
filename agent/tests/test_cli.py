@@ -334,38 +334,95 @@ def test_serve_passes_the_sweep_interval_to_the_app(
     }
 
 
-def test_serve_with_entra_auth_reads_the_ids_from_the_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def _oidc_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hpc_ops.auth import AUDIENCE_ENV, CLIENT_ENV, ISSUER_ENV
+
+    monkeypatch.setenv(ISSUER_ENV, "https://idp.example/realms/hpc")
+    monkeypatch.setenv(CLIENT_ENV, "hpc-ops-web")
+    monkeypatch.setenv(AUDIENCE_ENV, "hpc-ops-api")
+
+
+def _serve_auth(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *flags: str) -> dict[str, Any]:
+    """Run serve with create_app and uvicorn faked; return what create_app was given."""
     import uvicorn
 
     from hpc_ops import api
-    from hpc_ops.auth import (
-        API_CLIENT_ENV,
-        SPA_CLIENT_ENV,
-        TENANT_ENV,
-        EntraConfig,
-        TokenVerifier,
-    )
+    from hpc_ops.auth import TokenVerifier
 
     server = tmp_path / "hpc-ops-mcp"
     server.touch()
     seen: dict[str, Any] = {}
     monkeypatch.setattr(api, "create_app", lambda config, **kwargs: seen.update(kwargs))
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: None)
-    monkeypatch.setattr(TokenVerifier, "load_keys", lambda self: 2)
-    monkeypatch.setenv(TENANT_ENV, "t")
-    monkeypatch.setenv(API_CLIENT_ENV, "a")
-    monkeypatch.setenv(SPA_CLIENT_ENV, "s")
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: seen.update(host=kwargs["host"]))
+    monkeypatch.setattr(TokenVerifier, "load_keys", lambda self: 3)
+    assert main(["serve", "--server", str(server), "--no-record", *flags]) == 0
+    return seen
 
-    assert main(["serve", "--server", str(server), "--no-record", "--auth", "entra"]) == 0
-    assert seen["auth"] == EntraConfig("t", "a", "s")
+
+def test_serve_turns_sign_in_on_when_the_idp_is_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hpc_ops.auth import OidcConfig, TokenVerifier
+
+    assert _serve_auth(tmp_path, monkeypatch)["auth"] is None
+    assert "sign-in off" in capsys.readouterr().err
+
+    _oidc_env(monkeypatch)
+    seen = _serve_auth(tmp_path, monkeypatch)
+    assert seen["auth"] == OidcConfig(
+        "https://idp.example/realms/hpc", "hpc-ops-web", "hpc-ops-api"
+    )
     assert isinstance(seen["verifier"], TokenVerifier)
-    assert "sign-in on: Entra ID tenant t, 2 signing keys" in capsys.readouterr().err
+    assert "sign-in on: idp.example (https://idp.example/realms/hpc), 3 signing keys" in (
+        capsys.readouterr().err
+    )
+    assert _serve_auth(tmp_path, monkeypatch, "--auth", "oidc")["auth"] == seen["auth"]
+    # --auth off still turns it off, on this machine.
+    assert _serve_auth(tmp_path, monkeypatch, "--auth", "off")["auth"] is None
 
-    monkeypatch.delenv(TENANT_ENV)
+
+def test_serve_prints_warnings_about_the_sign_in_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hpc_ops.auth import REQUIRED_SCOPE_ENV
+
+    _oidc_env(monkeypatch)
+    monkeypatch.setenv(REQUIRED_SCOPE_ENV, "hpc-ops")
+    _serve_auth(tmp_path, monkeypatch)
+    assert "hpc-ops: warning: HPC_OPS_OIDC_SCOPES does not ask for" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("oidc", [False, True], ids=["alone", "with oidc settings"])
+def test_serve_stops_on_the_retired_entra_settings(
+    oidc: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HPC_OPS_ENTRA_TENANT_ID", "t")
+    if oidc:
+        _oidc_env(monkeypatch)
+    server = tmp_path / "hpc-ops-mcp"
+    server.touch()
     with pytest.raises(SystemExit):
-        main(["serve", "--server", str(server), "--no-record", "--auth", "entra"])
+        main(["serve", "--server", str(server), "--no-record"])
+    assert "HPC_OPS_ENTRA_TENANT_ID is no longer read" in capsys.readouterr().err
+    # --auth off says not to sign in at all, so there is nothing to stop.
+    assert _serve_auth(tmp_path, monkeypatch, "--auth", "off")["auth"] is None
+
+
+@pytest.mark.parametrize("flags", [[], ["--auth", "oidc"]], ids=["auto", "oidc"])
+def test_serve_refuses_half_set_sign_in_settings(
+    flags: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hpc_ops.auth import CLIENT_ENV
+
+    _oidc_env(monkeypatch)
+    monkeypatch.delenv(CLIENT_ENV)
+    server = tmp_path / "hpc-ops-mcp"
+    server.touch()
+    with pytest.raises(SystemExit):
+        main(["serve", "--server", str(server), "--no-record", *flags])
 
 
 def test_serve_stops_when_the_signing_keys_cannot_be_fetched(
@@ -373,26 +430,38 @@ def test_serve_stops_when_the_signing_keys_cannot_be_fetched(
 ) -> None:
     import uvicorn
 
-    from hpc_ops.auth import (
-        API_CLIENT_ENV,
-        SPA_CLIENT_ENV,
-        TENANT_ENV,
-        KeysUnavailable,
-        TokenVerifier,
-    )
+    from hpc_ops.auth import KeysUnavailable, TokenVerifier
 
     def unavailable(self: TokenVerifier) -> int:
-        raise KeysUnavailable("cannot fetch signing keys from https://login.example/keys: offline")
+        raise KeysUnavailable("cannot read https://idp.example/.well-known/x: offline")
 
     server = tmp_path / "hpc-ops-mcp"
     server.touch()
     ran: list[Any] = []
     monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: ran.append(app))
     monkeypatch.setattr(TokenVerifier, "load_keys", unavailable)
-    monkeypatch.setenv(TENANT_ENV, "t")
-    monkeypatch.setenv(API_CLIENT_ENV, "a")
-    monkeypatch.setenv(SPA_CLIENT_ENV, "s")
+    _oidc_env(monkeypatch)
 
-    assert main(["serve", "--server", str(server), "--no-record", "--auth", "entra"]) == 2
+    assert main(["serve", "--server", str(server), "--no-record"]) == 2
     assert ran == []
-    assert "cannot fetch signing keys" in capsys.readouterr().err
+    assert "cannot read" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flags", [[], ["--auth", "off"]], ids=["auto", "off"])
+def test_serve_listens_beyond_this_machine_only_with_sign_in_on(
+    flags: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server = tmp_path / "hpc-ops-mcp"
+    server.touch()
+    with pytest.raises(SystemExit):
+        main(["serve", "--server", str(server), "--no-record", "--host", "0.0.0.0", *flags])
+    assert "without signing in" in capsys.readouterr().err
+
+    _oidc_env(monkeypatch)
+    if not flags:
+        seen = _serve_auth(tmp_path, monkeypatch, "--host", "0.0.0.0")
+        assert seen["host"] == "0.0.0.0"
+        assert seen["auth"] is not None

@@ -3,16 +3,17 @@ import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 // The Content Security Policy for the built pages. Scripts come only from this origin, so
-// injected markup cannot run code and read the sign-in tokens MSAL keeps in sessionStorage.
-// Styles allow 'unsafe-inline' because Mermaid draws SVG with <style> elements. Entra ID is
-// the only other origin: MSAL calls its token endpoint and renews tokens in a hidden iframe.
+// injected markup cannot run code and read the sign-in tokens kept in sessionStorage.
+// Styles allow 'unsafe-inline' because Mermaid draws SVG with <style> elements. The IdP is
+// set when the API starts, not at build time, so calls and the silent-renewal iframe may
+// go to any https origin.
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
-  "connect-src 'self' https://login.microsoftonline.com",
-  "frame-src https://login.microsoftonline.com",
+  "connect-src 'self' https:",
+  "frame-src https:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -44,7 +45,7 @@ export default defineConfig({
     proxy: { "/api": { target: api, changeOrigin: false } },
   },
   build: {
-    // redirect.html is MSAL's sign-in bridge page (see src/auth.ts), built as its own entry.
+    // redirect.html is the page the IdP returns to (see src/auth.ts), built as its own entry.
     rolldownOptions: { input: { main: "index.html", redirect: "redirect.html" } },
   },
   test: {

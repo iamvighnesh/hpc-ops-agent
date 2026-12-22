@@ -1,6 +1,7 @@
 {
   "version": "0.12.0",
   "auth": "off",
+  "authIssuer": null,
   "model": "claude-opus-5-5",
   "effort": "high",
   "promptCache": true,

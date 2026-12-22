@@ -87,7 +87,7 @@ function ServerDetails({ info, clusters }: { info: ServerInfo; clusters: Cluster
       <dt>Clusters</dt>
       <dd>{clusterNames(clusters)}</dd>
       <dt>Sign-in</dt>
-      <dd>{info.auth === "entra" ? "Microsoft Entra ID (--auth entra)" : "Off (--auth off): anyone who can reach the API can use it"}</dd>
+      <dd>{signIn(info.auth, info.authIssuer)}</dd>
       <dt>Run recording</dt>
       <dd>{info.recording ? "On: every answered question is kept and listed in Chats" : "Off (--no-record): Chats is empty"}</dd>
       <dt>Fleet sweep</dt>
@@ -141,4 +141,9 @@ function clusterNames(clusters: ClustersState): string {
 function duration(seconds: number): string {
   if (seconds % 60 === 0) return `${seconds / 60} min`;
   return `${seconds} s`;
+}
+
+function signIn(auth: ServerInfo["auth"], issuer: string | null): string {
+  if (auth === "off") return "Off (--auth off): anyone who can reach the API can use it";
+  return `OpenID Connect, ${issuer ?? "unknown issuer"} (--auth ${auth})`;
 }

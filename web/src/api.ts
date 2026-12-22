@@ -257,8 +257,9 @@ export class RunsOffError extends Error {
 
 export interface ServerInfo {
   version: string;
-  // entra: every API call needs a Microsoft Entra ID access token.
-  auth: "off" | "entra";
+  // oidc: every API call needs an access token from the OpenID Connect provider at authIssuer.
+  auth: "off" | "oidc";
+  authIssuer: string | null;
   model: string;
   effort: string;
   promptCache: boolean;

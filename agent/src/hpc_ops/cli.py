@@ -16,12 +16,14 @@ from hpc_ops import __version__
 from hpc_ops.agent import DEFAULT_MAX_TURNS
 from hpc_ops.anthropic_model import DEFAULT_EFFORT, DEFAULT_MODEL, AnthropicModel
 from hpc_ops.auth import (
-    API_CLIENT_ENV,
-    SPA_CLIENT_ENV,
-    TENANT_ENV,
-    EntraConfig,
+    AUDIENCE_ENV,
+    CLIENT_ENV,
+    ISSUER_ENV,
+    LOOPBACK_HOSTS,
     KeysUnavailable,
+    OidcConfig,
     TokenVerifier,
+    config_for,
 )
 from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall
@@ -97,11 +99,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve.add_argument(
         "--auth",
-        choices=("off", "entra"),
-        default="off",
-        help="off: no sign-in, for local use; entra: require Microsoft Entra ID access "
-        f"tokens, configured by {TENANT_ENV}, {API_CLIENT_ENV} and {SPA_CLIENT_ENV} "
-        "(default: off)",
+        choices=("auto", "off", "oidc"),
+        default="auto",
+        help=f"auto: oidc when {ISSUER_ENV}, {CLIENT_ENV} or {AUDIENCE_ENV} is set, otherwise "
+        "off; off: no sign-in, only on a localhost --host; oidc: require access tokens from "
+        "the OpenID Connect provider those and the optional HPC_OPS_OIDC_* variables "
+        "describe, see docs/sign-in.md (default: auto)",
     )
     return parser
 
@@ -184,11 +187,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     try:
         config = ask_config(args)
-        auth = (
-            EntraConfig.from_environment()
-            if args.command == "serve" and args.auth == "entra"
-            else None
-        )
+        auth = _auth_config(args)
     except ValueError as err:
         parser.error(str(err))
     provider = build_tracer_provider()
@@ -311,14 +310,33 @@ async def _ask(args: argparse.Namespace, config: AskConfig) -> int:
     return 0
 
 
-def _serve(args: argparse.Namespace, config: AskConfig, auth: EntraConfig | None) -> int:
+def _auth_config(args: argparse.Namespace) -> OidcConfig | None:
+    """The sign-in settings for serve; raise ValueError naming what is missing.
+
+    With sign-in off, serve listens only on this machine: anyone who can reach an open
+    API can ask about the clusters and read every recorded run.
+    """
+    if args.command != "serve":
+        return None
+    auth = config_for(args.auth)
+    if auth is None and args.host not in LOOPBACK_HOSTS:
+        raise ValueError(
+            f"--host {args.host} would let other machines use the API without signing in; "
+            "turn sign-in on (docs/sign-in.md) or listen on 127.0.0.1"
+        )
+    return auth
+
+
+def _serve(args: argparse.Namespace, config: AskConfig, auth: OidcConfig | None) -> int:
     import uvicorn
 
     from hpc_ops.api import create_app
 
     interval = None if args.no_sweep else float(args.sweep_interval)
     verifier = None
-    if auth is not None:
+    if auth is None:
+        print("hpc-ops: sign-in off: the API is open to anyone on this machine", file=sys.stderr)
+    else:
         verifier = TokenVerifier(auth)
         try:
             keys = verifier.load_keys()
@@ -326,9 +344,11 @@ def _serve(args: argparse.Namespace, config: AskConfig, auth: EntraConfig | None
             print(f"hpc-ops: {err}", file=sys.stderr)
             return 2
         print(
-            f"hpc-ops: sign-in on: Entra ID tenant {auth.tenant_id}, {keys} signing keys",
+            f"hpc-ops: sign-in on: {auth.display_name} ({auth.issuer}), {keys} signing keys",
             file=sys.stderr,
         )
+        for warning in auth.warnings():
+            print(f"hpc-ops: warning: {warning}", file=sys.stderr)
     app = create_app(config, sweep_interval=interval, auth=auth, verifier=verifier)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
