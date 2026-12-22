@@ -9,6 +9,7 @@ from hpc_ops.cli import main
 from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
 from hpc_ops.model import FakeModel
 from hpc_ops.postgres_store import DATABASE_URL_ENV, PostgresRunStore
+from hpc_ops.run_record import USER_KEY_FILE_ENV
 
 # The one cluster the server serves when started with -backend fake -scenario default.
 CLUSTER = {"cluster": "scenario-default"}
@@ -493,3 +494,19 @@ def test_a_database_url_without_tls_to_a_remote_host_stops_the_cli(
     assert exit_info.value.code == 2
     err = capsys.readouterr().err
     assert "without TLS" in err and "secret" not in err
+
+
+def test_a_shared_user_key_file_is_used_and_must_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = tmp_path / "secrets" / "user-key"
+    monkeypatch.setenv(USER_KEY_FILE_ENV, str(shared))
+    args = cli.build_parser().parse_args(["ask", "Why?", "--record", str(tmp_path / "r.jsonl")])
+
+    with pytest.raises(ValueError, match="no user-id key file"):
+        cli.ask_config(args)
+
+    shared.parent.mkdir()
+    shared.write_text("ab" * 32, encoding="ascii")
+    config = cli.ask_config(args)
+    assert (config.user_key_file, config.create_user_key) == (shared, False)

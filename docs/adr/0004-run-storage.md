@@ -49,10 +49,10 @@ Two constraints shape the choice:
    | Hosting | Examples | Who runs backups, failover and upgrades |
    | --- | --- | --- |
    | Managed PostgreSQL | Azure Database for PostgreSQL Flexible Server, Amazon RDS or Aurora PostgreSQL, Google Cloud SQL for PostgreSQL, or any provider that issues a connection URI | The provider |
-   | Self-hosted on Kubernetes | The CloudNativePG operator and a `Cluster` resource in the same cluster as the agent (`make up` on `kind`, or AKS, EKS, GKE, on-premises) | The operator, configured by the team: backups to object storage, failover between instances, rolling upgrades |
-   | Local development | A PostgreSQL container started by `make dev` when the URL is set | Nobody; data is disposable |
+   | Self-hosted on Kubernetes | The CloudNativePG operator and a `Cluster` resource in the same cluster as the agent (`make dev DB=cnpg` on `kind`, or AKS, EKS, GKE, on-premises) | The operator, configured by the team: backups to object storage, failover between instances, rolling upgrades |
+   | Local development | A PostgreSQL container started by `make dev DB=postgres` | Nobody; data is disposable |
 
-9. The `userId` key file moves into the same secret handling as the database password (a Kubernetes Secret, or the provider's secret store mounted as a file), so every replica computes the same id for the same person.
+9. The `userId` key file moves into the same secret handling as the database password (a Kubernetes Secret, or the provider's secret store mounted as a file), so every replica computes the same id for the same person. `HPC_OPS_USER_KEY_FILE` names that file; when it is set, the agent never creates the key and refuses to start without it.
 
 ## Options considered
 
@@ -76,5 +76,5 @@ Two constraints shape the choice:
 1. `RunStore` interface; the JSONL backend moves behind it with no behaviour change.
 2. PostgreSQL backend, migrations, `HPC_OPS_DATABASE_URL`, shared backend tests, a PostgreSQL service in CI.
 3. `hpc-ops runs export`, and a one-off import of an existing `runs.jsonl`.
-4. `make dev` and `make up` options for PostgreSQL (container locally, CloudNativePG on `kind`), and a hosting guide covering managed and self-hosted setups.
+4. `make dev DB=postgres` (container) and `make dev DB=cnpg` (CloudNativePG on `kind`), `HPC_OPS_USER_KEY_FILE`, and a hosting guide covering managed and self-hosted setups ([docs/postgres-hosting.md](../postgres-hosting.md)).
 5. Optional, later: a "Mine" filter in Chats, and erasing a user's runs.

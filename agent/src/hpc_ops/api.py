@@ -215,7 +215,7 @@ def create_app(
     key = (
         None
         if verifier is None or config.store is None or config.user_key_file is None
-        else user_key(config.user_key_file)
+        else user_key(config.user_key_file, create=config.create_user_key)
     )
 
     def asker(user: Annotated[User | None, Depends(signed_in)]) -> str | None:

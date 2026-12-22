@@ -33,7 +33,7 @@ from hpc_ops.postgres_store import (
     DatabaseUnavailableError,
     PostgresRunStore,
 )
-from hpc_ops.run_record import USER_KEY_NAME, RunSettings
+from hpc_ops.run_record import USER_KEY_FILE_ENV, USER_KEY_NAME, RunSettings, user_key
 from hpc_ops.runs import JsonlRunStore, RunStore
 from hpc_ops.runs_cli import add_runs_command, run_runs_command
 from hpc_ops.service import AskConfig, ask
@@ -178,7 +178,8 @@ def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
         default=DEFAULT_RECORD,
         help=(
             f"JSONL file each run is appended to (default: {DEFAULT_RECORD}); with "
-            f"{DATABASE_URL_ENV} set, runs go to PostgreSQL and the user-id key stays here"
+            f"{DATABASE_URL_ENV} set, runs go to PostgreSQL; the user-id key stays in this "
+            f"folder unless {USER_KEY_FILE_ENV} names a shared one"
         ),
     )
     parser.add_argument("--no-record", action="store_true", help="do not record the run")
@@ -247,12 +248,18 @@ def ask_config(args: argparse.Namespace) -> AskConfig:
         scenario=scenario,
         cluster_name=args.cluster_name,
     )
+    # A shared key comes from a secret store; otherwise each machine keeps its own.
+    shared_key = os.environ.get(USER_KEY_FILE_ENV, "").strip()
+    key_file = Path(shared_key) if shared_key else args.record.parent / USER_KEY_NAME
+    if shared_key and not args.no_record:
+        user_key(key_file, create=False)  # check it now, not at the first sign-in
     return AskConfig(
         server=args.server,
         server_args=tuple(flags),
         settings=settings,
         store=None if args.no_record else run_store(args.record),
-        user_key_file=None if args.no_record else args.record.parent / USER_KEY_NAME,
+        user_key_file=None if args.no_record else key_file,
+        create_user_key=not shared_key,
     )
 
 
@@ -383,6 +390,13 @@ def _serve(args: argparse.Namespace, config: AskConfig, auth: OidcConfig | None)
         )
         for warning in auth.warnings():
             print(f"hpc-ops: warning: {warning}", file=sys.stderr)
+    if verifier is not None and config.create_user_key and os.environ.get(DATABASE_URL_ENV):
+        print(
+            f"hpc-ops: warning: the user-id key is {config.user_key_file}, on this machine "
+            f"only; with more than one replica, set {USER_KEY_FILE_ENV} to a key file every "
+            "replica mounts from the same secret",
+            file=sys.stderr,
+        )
     app = create_app(config, sweep_interval=interval, auth=auth, verifier=verifier)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0

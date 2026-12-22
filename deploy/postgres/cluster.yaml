@@ -1,0 +1,23 @@
+# A one-instance PostgreSQL cluster for run records, managed by the CloudNativePG
+# operator (ADR 0004, self-hosted row). `make dev DB=cnpg` applies it to the hpc-ops
+# kind cluster. For a real cluster raise instances, size the storage, and add backups
+# to object storage; see docs/postgres-hosting.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hpc-ops-db
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: hpcops-db
+  namespace: hpc-ops-db
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+  storage:
+    size: 1Gi
+  bootstrap:
+    initdb:
+      database: hpcops
+      owner: hpcops
