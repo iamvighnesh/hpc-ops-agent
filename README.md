@@ -69,7 +69,7 @@ Sign-in turns on by itself when its settings are in the environment (`--auth aut
 
 `clusters` is optional. An unknown or repeated cluster name is rejected with 422 before the stream starts.
 
-The runs endpoints read the file that `--record` names and answer 404 when the API runs with `--no-record`. They read every run in the file, including runs from `hpc-ops ask`, and reread it only when its size or modification time changes. A malformed line is skipped with a warning.
+The runs endpoints read the file that `--record` names, or PostgreSQL when `HPC_OPS_DATABASE_URL` is set (see [agent/README.md](agent/README.md)), and answer 404 when the API runs with `--no-record`. They read every run in the file, including runs from `hpc-ops ask`, and reread it only when its size or modification time changes. A malformed line is skipped with a warning.
 
 `hpc-ops serve` sweeps every cluster at start and then every 5 minutes (`--sweep-interval SECONDS`, or `--no-sweep` to turn it off). The sweep calls four read-only tools and applies fixed rules, with no model calls ([ADR 0003](docs/adr/0003-multi-cluster-and-sweep.md)):
 

@@ -167,6 +167,8 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if config.store is not None:
+            await config.store.open()
         if sweeper is not None:
             sweeper.start()
         try:
@@ -174,6 +176,8 @@ def create_app(
         finally:
             if sweeper is not None:
                 await sweeper.stop()
+            if config.store is not None:
+                await config.store.close()
 
     app = FastAPI(title="hpc-ops", version=__version__, lifespan=lifespan)
 

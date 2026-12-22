@@ -10,6 +10,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from hpc_ops.auth import OIDC_VARIABLES, RETIRED_PREFIX
+from hpc_ops.postgres_store import DATABASE_URL_ENV
 from hpc_ops.telemetry import ENDPOINT_VARIABLES
 
 MCP_SERVER_DIR = Path(__file__).resolve().parents[2] / "mcp-server"
@@ -75,6 +76,15 @@ def _no_sign_in_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     retired = [name for name in os.environ if name.startswith(RETIRED_PREFIX)]
     for name in (*OIDC_VARIABLES, *retired):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ignore HPC_OPS_DATABASE_URL in the developer's shell, so test runs stay in tmp files.
+
+    The PostgreSQL tests use HPC_OPS_TEST_DATABASE_URL instead, a database they may empty.
+    """
+    monkeypatch.delenv(DATABASE_URL_ENV, raising=False)
 
 
 @pytest.fixture(scope="session")

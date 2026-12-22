@@ -8,6 +8,7 @@ from hpc_ops import __version__, cli
 from hpc_ops.cli import main
 from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
 from hpc_ops.model import FakeModel
+from hpc_ops.postgres_store import DATABASE_URL_ENV, PostgresRunStore
 
 # The one cluster the server serves when started with -backend fake -scenario default.
 CLUSTER = {"cluster": "scenario-default"}
@@ -465,3 +466,30 @@ def test_serve_listens_beyond_this_machine_only_with_sign_in_on(
         seen = _serve_auth(tmp_path, monkeypatch, "--host", "0.0.0.0")
         assert seen["host"] == "0.0.0.0"
         assert seen["auth"] is not None
+
+
+def test_database_url_sends_runs_to_postgresql_and_keeps_the_key_by_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(DATABASE_URL_ENV, "postgresql://app:secret@localhost/hpcops")
+    record = tmp_path / "runs" / "runs.jsonl"
+    args = cli.build_parser().parse_args(["ask", "Why?", "--record", str(record)])
+
+    config = cli.ask_config(args)
+
+    assert isinstance(config.store, PostgresRunStore)
+    assert config.store.describe() == "PostgreSQL database hpcops on localhost"
+    assert config.user_key_file == tmp_path / "runs" / ".user-key"
+
+
+def test_a_database_url_without_tls_to_a_remote_host_stops_the_cli(
+    server_binary: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(DATABASE_URL_ENV, "postgresql://app:secret@db.example.com/hpcops")
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["ask", "Why?", "--server", str(server_binary)])
+
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "without TLS" in err and "secret" not in err
