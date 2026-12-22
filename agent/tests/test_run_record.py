@@ -261,6 +261,18 @@ def test_a_damaged_user_key_is_refused(tmp_path: Path) -> None:
         user_key(tmp_path / ".user-key")
 
 
+def test_a_shared_user_key_is_read_as_raw_bytes_or_hex_but_never_made(tmp_path: Path) -> None:
+    key = bytes(range(32))
+    (tmp_path / "raw").write_bytes(key)
+    (tmp_path / "hex").write_text(key.hex() + "\n", encoding="ascii")
+
+    assert user_key(tmp_path / "raw", create=False) == key
+    assert user_key(tmp_path / "hex", create=False) == key
+    with pytest.raises(ValueError, match="no user-id key file"):
+        user_key(tmp_path / "missing", create=False)
+    assert not (tmp_path / "missing").exists()
+
+
 def test_user_id_is_stable_per_person_and_reveals_nothing() -> None:
     key = bytes(32)
     ada = user_id(key, "https://idp.example", "ada-subject")

@@ -11,6 +11,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from hpc_ops.auth import OIDC_VARIABLES, RETIRED_PREFIX
 from hpc_ops.postgres_store import DATABASE_URL_ENV
+from hpc_ops.run_record import USER_KEY_FILE_ENV
 from hpc_ops.telemetry import ENDPOINT_VARIABLES
 
 MCP_SERVER_DIR = Path(__file__).resolve().parents[2] / "mcp-server"
@@ -80,11 +81,14 @@ def _no_sign_in_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ignore HPC_OPS_DATABASE_URL in the developer's shell, so test runs stay in tmp files.
+    """Ignore HPC_OPS_DATABASE_URL and HPC_OPS_USER_KEY_FILE in the developer's shell.
+
+    Test runs then stay in tmp files and make their own throwaway keys.
 
     The PostgreSQL tests use HPC_OPS_TEST_DATABASE_URL instead, a database they may empty.
     """
     monkeypatch.delenv(DATABASE_URL_ENV, raising=False)
+    monkeypatch.delenv(USER_KEY_FILE_ENV, raising=False)
 
 
 @pytest.fixture(scope="session")

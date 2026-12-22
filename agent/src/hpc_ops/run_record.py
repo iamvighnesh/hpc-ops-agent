@@ -49,6 +49,8 @@ type Mode = Literal["single", "multi"]
 # The secret beside the run file that turns a user's issuer and subject into a userId.
 USER_KEY_NAME = ".user-key"
 USER_KEY_BYTES = 32
+# A key shared by every replica, mounted from a secret store (ADR 0004).
+USER_KEY_FILE_ENV = "HPC_OPS_USER_KEY_FILE"
 
 # The package's own folder: git commands run here, so the commit is the agent's,
 # whatever folder the CLI was started from.
@@ -113,13 +115,20 @@ def _git(repo_dir: Path, *args: str) -> str | None:
     return completed.stdout.strip()
 
 
-def user_key(path: Path) -> bytes:
+def user_key(path: Path, *, create: bool = True) -> bytes:
     """Return the user-id key in the file at path, creating it on first use.
 
     By default the file is USER_KEY_NAME beside the JSONL run file. The key stays on
     this machine, so records copied elsewhere (such as eval fixtures) cannot be traced
     back to a person. Deleting it gives every user a new userId.
+
+    The file holds 32 raw bytes, or 64 hex digits (what a secret store that keeps
+    text can hold). With create False, as for a key mounted from a secret store, a
+    missing file is an error: each replica making its own key would give one person
+    a different userId on each replica.
     """
+    if not create and not path.is_file():
+        raise ValueError(f"no user-id key file at {path}")
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -131,9 +140,19 @@ def user_key(path: Path) -> bytes:
             with os.fdopen(fd, "wb") as file:
                 file.write(secrets.token_bytes(USER_KEY_BYTES))
     key = path.read_bytes()
-    if len(key) != USER_KEY_BYTES:
-        raise ValueError(f"{path} is not a {USER_KEY_BYTES}-byte key; delete it to make a new one")
-    return key
+    if len(key) == USER_KEY_BYTES:
+        return key
+    try:
+        decoded = bytes.fromhex(key.decode("ascii").strip())
+    except (UnicodeDecodeError, ValueError):
+        decoded = b""
+    if len(decoded) != USER_KEY_BYTES:
+        fix = "delete it to make a new one" if create else "replace it with `openssl rand -hex 32`"
+        raise ValueError(
+            f"{path} is not a {USER_KEY_BYTES}-byte key (raw, or {2 * USER_KEY_BYTES} hex "
+            f"digits); {fix}"
+        )
+    return decoded
 
 
 def user_id(key: bytes, issuer: str, subject: str) -> str:

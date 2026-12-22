@@ -13,8 +13,9 @@ down:
 	kind delete cluster --name hpc-ops-dev
 
 ## dev: create the kind clusters, then run the MCP server build, the API and the web UI (Ctrl+C stops them)
+##      DB=postgres keeps runs in a PostgreSQL container; DB=cnpg in CloudNativePG on kind
 dev: up
-	bash deploy/dev.sh
+	DB="$(DB)" bash deploy/dev.sh
 
 ## e2e: run the MCP server's kube backend tests against the running hpc-ops cluster
 e2e:

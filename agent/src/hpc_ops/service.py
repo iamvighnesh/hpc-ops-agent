@@ -33,6 +33,8 @@ class AskConfig:
     store: RunStore | None
     # The secret that turns a signed-in user into a userId (run_record.user_key).
     user_key_file: Path | None = None
+    # False when the key comes from a secret store: it must exist and is never created.
+    create_user_key: bool = True
 
 
 @dataclass(frozen=True, slots=True)
