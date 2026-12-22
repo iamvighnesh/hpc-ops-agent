@@ -13,11 +13,12 @@ ones the database has not seen, in order and in one transaction, under an adviso
 lock so that replicas starting together apply each file once.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from importlib import resources
 from typing import Any
 from uuid import UUID
 
+import psycopg
 from psycopg import AsyncConnection
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import TupleRow
@@ -37,6 +38,10 @@ CONNECT_TIMEOUT_SECONDS = 10.0
 
 class DatabaseUnavailableError(RuntimeError):
     """The database could not be reached when the store opened."""
+
+
+class RecordRefusedError(RuntimeError):
+    """The database refused one record of an import, so the import added nothing."""
 
 
 def migrations() -> list[tuple[str, str]]:
@@ -96,20 +101,31 @@ class PostgresRunStore:
 
     async def append(self, record: dict[str, Any]) -> None:
         async with self._pool.connection() as conn:
-            await conn.execute(
-                "INSERT INTO runs (run_id, started_at, user_id, agent_version, outcome, mode,"
-                " question, record) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                (
-                    record["runId"],
-                    record["startedAt"],
-                    record.get("userId"),
-                    record.get("agentVersion"),
-                    record.get("outcome"),
-                    record.get("mode", "single"),
-                    record.get("question", ""),
-                    Jsonb(record),
-                ),
-            )
+            await conn.execute(_INSERT, _row(record))
+
+    async def import_records(self, records: Iterable[dict[str, Any]]) -> tuple[int, int]:
+        """Add records in order, in one transaction; return (added, already present).
+
+        A run whose runId is already stored is left as it is, so an import can be
+        repeated. If any record is refused, nothing is added.
+        """
+        added = present = 0
+        async with self._pool.connection() as conn, conn.transaction():
+            for record in records:
+                try:
+                    cursor = await conn.execute(
+                        _INSERT + " ON CONFLICT (run_id) DO NOTHING", _row(record)
+                    )
+                except psycopg.DataError as err:  # e.g. a bad timestamp, or \u0000 in text
+                    raise RecordRefusedError(
+                        f"run {record['runId']} was refused ({err.sqlstate}: {err}); "
+                        "nothing was imported"
+                    ) from err
+                if cursor.rowcount == 1:
+                    added += 1
+                else:
+                    present += 1
+        return added, present
 
     async def page(
         self, query: str = "", limit: int = 50, before: str | None = None
@@ -166,6 +182,25 @@ class PostgresRunStore:
             await cursor.execute("SELECT record FROM runs ORDER BY seq")
             async for row in cursor:
                 yield row[0]
+
+
+_INSERT = (
+    "INSERT INTO runs (run_id, started_at, user_id, agent_version, outcome, mode, question,"
+    " record) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def _row(record: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        record["runId"],
+        record["startedAt"],
+        record.get("userId"),
+        record.get("agentVersion"),
+        record.get("outcome"),
+        record.get("mode", "single"),
+        record.get("question", ""),
+        Jsonb(record),
+    )
 
 
 async def _migrate(conn: AsyncConnection[TupleRow]) -> None:

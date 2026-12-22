@@ -35,6 +35,7 @@ from hpc_ops.postgres_store import (
 )
 from hpc_ops.run_record import USER_KEY_NAME, RunSettings
 from hpc_ops.runs import JsonlRunStore, RunStore
+from hpc_ops.runs_cli import add_runs_command, run_runs_command
 from hpc_ops.service import AskConfig, ask
 from hpc_ops.sweep import DEFAULT_INTERVAL_SECONDS
 from hpc_ops.telemetry import build_tracer_provider
@@ -112,6 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
         "the OpenID Connect provider those and the optional HPC_OPS_OIDC_* variables "
         "describe, see docs/sign-in.md (default: auto)",
     )
+    add_runs_command(commands, DEFAULT_RECORD)
     return parser
 
 
@@ -185,6 +187,14 @@ def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "runs":
+        try:
+            return asyncio.run(run_runs_command(args))
+        except ValueError as err:  # a malformed or plain-text remote HPC_OPS_DATABASE_URL
+            parser.error(str(err))
+        except DatabaseUnavailableError as err:
+            print(f"hpc-ops: {err}", file=sys.stderr)
+            return 2
     if args.command not in ("ask", "serve"):
         parser.print_help()
         return 0
