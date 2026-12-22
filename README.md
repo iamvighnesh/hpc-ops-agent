@@ -10,7 +10,7 @@ An AI agent that answers operations questions about Kubernetes-based HPC and GPU
 | --- | --- | --- |
 | `mcp-server` | Go | MCP server exposing read-only cluster tools, with a live Kubernetes backend and a deterministic fake backend |
 | `agent` | Python | Orchestrator with two sub-agents and a provider-agnostic model interface |
-| `web` | TypeScript | React UI: fleet overview, cluster scope, streamed answers and past chats now; settings and Entra ID sign-in next |
+| `web` | TypeScript | React UI: fleet overview, cluster scope, streamed answers, past chats and settings now; Entra ID sign-in next |
 | `deploy` | YAML, shell | Local kind cluster with simulated GPU and spot nodes (KWOK) and Kueue; OpenCost later |
 
 ## Development
@@ -56,7 +56,7 @@ A simulated five-cluster fleet needs no credentials: [fleet.example.yaml](mcp-se
 
 | Method and path | What it does |
 | --- | --- |
-| `GET /api/health` | Reports the version and the settings the API runs with |
+| `GET /api/health` | Reports the version, the run settings, whether runs are recorded, the sweep interval, the agent commit and the SHA-256 of the single-agent and multi-agent prompts |
 | `GET /api/fleet` | Returns the latest read-only sweep: a card per cluster (health, pending workloads, GPUs) and the attention items |
 | `GET /api/clusters` | Lists the clusters the server serves, as `list_clusters` reports them; 503 if the server cannot start |
 | `POST /api/ask` | Takes `{"question", "mode", "clusters"}` and streams `run`, `tool`, `answer` or `error` as server-sent events |

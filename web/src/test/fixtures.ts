@@ -1,6 +1,7 @@
-import type { ClusterInfo, Fleet, RunDetail, RunPage } from "../api";
+import type { ClusterInfo, Fleet, RunDetail, RunPage, ServerInfo } from "../api";
 import clustersRaw from "./clusters.json";
 import raw from "./fleet.json";
+import healthRaw from "./health.json";
 import runRaw from "./run.json";
 import runsRaw from "./runs.json";
 
@@ -25,6 +26,11 @@ export function runsFixture(): RunPage {
 /** GET /api/runs/{runId} for the oldest of those runs. */
 export function runFixture(): RunDetail {
   return structuredClone(runRaw) as RunDetail;
+}
+
+/** GET /api/health from `hpc-ops serve --clusters mcp-server/fleet.example.yaml` (0.12.0). */
+export function healthFixture(): ServerInfo {
+  return structuredClone(healthRaw) as ServerInfo;
 }
 
 /** Answers /api/clusters from the fixture and hands every other URL to `rest`. */

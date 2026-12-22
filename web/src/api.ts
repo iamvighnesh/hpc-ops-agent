@@ -251,3 +251,30 @@ export class RunsOffError extends Error {
     super("Run recording is off.");
   }
 }
+
+// GET /api/health: what the server runs with, for the Settings view.
+
+export interface ServerInfo {
+  status: string;
+  version: string;
+  model: string;
+  effort: string;
+  promptCache: boolean;
+  backend: string;
+  scenario: string | null;
+  clusterName: string | null;
+  maxTurns: number;
+  recording: boolean;
+  // null: the fleet sweep is off.
+  sweepIntervalSeconds: number | null;
+  // null: the server does not run from a git checkout.
+  agentCommit: string | null;
+  agentDirty: boolean | null;
+  promptSha256: { single: string; multi: string };
+}
+
+export async function fetchServerInfo(signal?: AbortSignal): Promise<ServerInfo> {
+  const response = await fetch("/api/health", { signal, headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`The API answered ${response.status}: ${await errorDetail(response)}`);
+  return (await response.json()) as ServerInfo;
+}

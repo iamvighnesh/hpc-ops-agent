@@ -1,7 +1,7 @@
 import type { AttentionItem, Fleet } from "../api";
 import { clock, dataTimes, fleetSummary, greeting, utcStamp } from "../format";
 import type { FleetState } from "../useFleet";
-import { AskBox } from "./AskBox";
+import { AskBox, type ModeChip } from "./AskBox";
 import { AttentionList } from "./AttentionList";
 import { FleetCard, FleetCardSkeleton } from "./FleetCard";
 import styles from "./Home.module.css";
@@ -12,12 +12,14 @@ export function Home({
   onAsk,
   onInvestigate,
   scope,
+  mode,
 }: {
   state: FleetState;
   now: Date;
   onAsk: (question: string) => void;
   onInvestigate: (item: AttentionItem) => void;
   scope?: { label: string; onOpen: () => void };
+  mode?: ModeChip;
 }) {
   return (
     <main className={`${styles.main} view`}>
@@ -28,7 +30,7 @@ export function Home({
         </div>
         {state.kind === "ok" && <Freshness fleet={state.fleet} now={now} />}
       </div>
-      <Body state={state} onAsk={onAsk} onInvestigate={onInvestigate} scope={scope} />
+      <Body state={state} onAsk={onAsk} onInvestigate={onInvestigate} scope={scope} mode={mode} />
     </main>
   );
 }
@@ -38,14 +40,16 @@ function Body({
   onAsk,
   onInvestigate,
   scope,
+  mode,
 }: {
   state: FleetState;
   onAsk: (question: string) => void;
   onInvestigate: (item: AttentionItem) => void;
   scope?: { label: string; onOpen: () => void };
+  mode?: ModeChip;
 }) {
   // The ask box works without fleet data: the agent reads clusters through its own tools.
-  const box = <AskBox onAsk={onAsk} scope={scope} />;
+  const box = <AskBox onAsk={onAsk} scope={scope} mode={mode} />;
   switch (state.kind) {
     case "loading":
     case "warming":
