@@ -86,6 +86,8 @@ function ServerDetails({ info, clusters }: { info: ServerInfo; clusters: Cluster
       <dd>{dataSource(info)}</dd>
       <dt>Clusters</dt>
       <dd>{clusterNames(clusters)}</dd>
+      <dt>Sign-in</dt>
+      <dd>{info.auth === "entra" ? "Microsoft Entra ID (--auth entra)" : "Off (--auth off): anyone who can reach the API can use it"}</dd>
       <dt>Run recording</dt>
       <dd>{info.recording ? "On: every answered question is kept and listed in Chats" : "Off (--no-record): Chats is empty"}</dd>
       <dt>Fleet sweep</dt>

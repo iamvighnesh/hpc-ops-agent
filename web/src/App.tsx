@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { AskRequest, AttentionItem } from "./api";
 import { AskView } from "./components/AskView";
+import type { Account } from "./components/AuthGate";
 import { ChatsList, ChatView } from "./components/Chats";
 import { ClusterScope } from "./components/ClusterScope";
 import { Header } from "./components/Header";
@@ -17,7 +18,7 @@ import { useAsk } from "./useAsk";
 import { useClusters } from "./useClusters";
 import { useFleet } from "./useFleet";
 
-export function App() {
+export function App({ account = null }: { account?: Account | null }) {
   const { view, chat } = useRoute();
   const [theme, toggleTheme] = useTheme();
   const [mode, setMode] = useMode();
@@ -56,7 +57,7 @@ export function App() {
 
   return (
     <>
-      <Header view={view} theme={theme} onToggleTheme={toggleTheme} onHome={reset} />
+      <Header view={view} theme={theme} onToggleTheme={toggleTheme} onHome={reset} account={account} />
       {fleet.kind === "ok" && <SimBanner fleet={fleet.fleet} />}
       {view === "home" && run && (
         <AskView

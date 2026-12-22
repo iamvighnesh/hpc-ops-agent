@@ -3,11 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
-import { clustersFixture, fleetFixture, healthFixture, jsonResponse, sse, sseResponse } from "./test/fixtures";
+import { clustersFixture, fleetFixture, settingsFixture, jsonResponse, sse, sseResponse } from "./test/fixtures";
 
-function stubApi(health: () => Response = () => jsonResponse(healthFixture())) {
+function stubApi(settings: () => Response = () => jsonResponse(settingsFixture())) {
   const fetch = vi.fn(async (url: string) => {
-    if (url === "/api/health") return health();
+    if (url === "/api/settings") return settings();
     if (url === "/api/clusters") return jsonResponse(clustersFixture());
     if (url === "/api/ask") {
       return sseResponse([
@@ -45,10 +45,11 @@ describe("settings", () => {
       "Prompt cache": "On",
       "Max turns": "10 model calls per agent; each sub-agent has its own",
       "Data source": "A clusters file (--clusters)",
+      "Sign-in": "Off (--auth off): anyone who can reach the API can use it",
       Clusters: "train-uksouth, research-eastus, batch-northeurope, infer-westeurope, dev-uksouth (5 of 5 simulated)",
       "Run recording": "On: every answered question is kept and listed in Chats",
       "Fleet sweep": "Every 5 min",
-      "Agent version": "0.12.0 at 28ec142uncommitted changes",
+      "Agent version": "0.12.0 at c933fdbuncommitted changes",
       "Prompt SHA-256": "single f7719765c382 · multi b5da2122459e",
     });
   });

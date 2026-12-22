@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { AuthGate } from "./components/AuthGate";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
@@ -10,6 +11,6 @@ if (!root) throw new Error("index.html has no #root element");
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <AuthGate>{(account) => <App account={account} />}</AuthGate>
   </StrictMode>,
 );

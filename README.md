@@ -56,12 +56,16 @@ A simulated five-cluster fleet needs no credentials: [fleet.example.yaml](mcp-se
 
 | Method and path | What it does |
 | --- | --- |
-| `GET /api/health` | Reports the version, the run settings, whether runs are recorded, the sweep interval, the agent commit and the SHA-256 of the single-agent and multi-agent prompts |
+| `GET /api/health` | Reports that the API is up, and its version; always open |
+| `GET /api/auth/config` | Tells the web UI whether sign-in is on, and if so the tenant, the web app's client id and the scope to ask for; always open |
+| `GET /api/settings` | Reports the run settings, whether runs are recorded, the sweep interval, sign-in, the agent commit and the SHA-256 of the single-agent and multi-agent prompts |
 | `GET /api/fleet` | Returns the latest read-only sweep: a card per cluster (health, pending workloads, GPUs) and the attention items |
 | `GET /api/clusters` | Lists the clusters the server serves, as `list_clusters` reports them; 503 if the server cannot start |
 | `POST /api/ask` | Takes `{"question", "mode", "clusters"}` and streams `run`, `tool`, `answer` or `error` as server-sent events |
 | `GET /api/runs` | Lists recorded runs from the run file, newest first, 50 a page; `q` filters on question and cluster names, `before` takes the `next` run id of the last page |
 | `GET /api/runs/{runId}` | Returns one recorded run: the answer, usage, settings, provenance, and each tool call with its output |
+
+Sign-in is off by default, so anyone who can reach the API can use it; it listens on `127.0.0.1` only. `--auth entra` requires a Microsoft Entra ID access token on every endpoint except health and auth config: 401 without a valid one, 403 without the `access_as_user` scope. The tenant and the two app registrations come from `HPC_OPS_ENTRA_TENANT_ID`, `HPC_OPS_ENTRA_API_CLIENT_ID` and `HPC_OPS_ENTRA_SPA_CLIENT_ID`; [docs/entra-id.md](docs/entra-id.md) sets them up.
 
 `clusters` is optional. An unknown or repeated cluster name is rejected with 422 before the stream starts.
 
