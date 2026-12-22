@@ -21,6 +21,7 @@ from hpc_ops.agent import (
     DEFAULT_MAX_TURNS,
     GPU_TERMS_RULES,
     PLACEMENT_RULES,
+    SCOPE_RULES,
     TIME_WINDOW_RULES,
     AgentResult,
     Tools,
@@ -92,6 +93,10 @@ for you, each with its own read-only tools:
 Ask each specialist a focused, self-contained question: it does not see the operator's
 question or the other specialist's report. Ask both in the same turn when the question
 needs both. If a report leaves a gap, ask a follow-up.
+
+"""
+    + SCOPE_RULES
+    + """
 
 Base every claim on the specialists' reports and quote the numbers they give. If they
 cannot answer part of the question, say so rather than guessing. You cannot change the

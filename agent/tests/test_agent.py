@@ -6,7 +6,7 @@ from typing import Any
 import anyio
 import pytest
 
-from hpc_ops.agent import CHART_RULES, SYSTEM_PROMPT, run_agent
+from hpc_ops.agent import CHART_RULES, SCOPE_RULES, SYSTEM_PROMPT, run_agent
 from hpc_ops.mcp_tools import McpTools, ToolOutput, ToolSpec
 from hpc_ops.messages import (
     AssistantMessage,
@@ -18,7 +18,7 @@ from hpc_ops.messages import (
     UserMessage,
 )
 from hpc_ops.model import FakeModel
-from hpc_ops.subagents import ORCHESTRATOR_PROMPT
+from hpc_ops.subagents import ORCHESTRATOR_PROMPT, SUBAGENTS
 
 QUEUE_TOOL = ToolSpec("get_job_queue", "Queue.", {"type": "object"})
 COST_TOOL = ToolSpec("get_cost_summary", "Cost.", {"type": "object"})
@@ -215,3 +215,13 @@ def test_chart_rules_example_is_valid_chart_json() -> None:
     assert CHART_RULES in SYSTEM_PROMPT
     assert CHART_RULES in ORCHESTRATOR_PROMPT
     assert "xychart" not in SYSTEM_PROMPT + ORCHESTRATOR_PROMPT
+
+
+def test_scope_rules_lead_the_operator_facing_prompts() -> None:
+    # The single agent and the orchestrator talk to the operator, so both decline
+    # off-topic questions; the specialists only see the orchestrator's questions.
+    for prompt in (SYSTEM_PROMPT, ORCHESTRATOR_PROMPT):
+        assert prompt.count(SCOPE_RULES) == 1
+        assert prompt.index(SCOPE_RULES) < prompt.index("Base every claim")
+    for agent in SUBAGENTS:
+        assert SCOPE_RULES not in agent.system
