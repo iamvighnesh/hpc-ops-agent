@@ -35,6 +35,18 @@ Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--recor
 
 To keep runs in PostgreSQL instead, so that several API replicas share one history, set `HPC_OPS_DATABASE_URL` to a standard connection URI, for example `postgresql://hpcops:PASSWORD@db.example.com:5432/hpcops?sslmode=verify-full`. Any supported PostgreSQL version works, managed or self-hosted (CI tests 18): the store uses only core SQL and `jsonb` ([ADR 0004](../docs/adr/0004-run-storage.md)). A remote host without `sslmode=require`, `verify-ca` or `verify-full` is refused. On start the agent applies the numbered SQL files in `src/hpc_ops/migrations/` that the database has not seen, recorded in `schema_migrations`. The user-id key stays in the folder of `--record`.
 
+To move existing runs into PostgreSQL, import the JSONL file once. Runs already in the database are skipped, so the import can be repeated, and if the database refuses any record, nothing is added:
+
+```bash
+HPC_OPS_DATABASE_URL=postgresql://... uv run hpc-ops runs import runs/runs.jsonl
+```
+
+`hpc-ops runs export` writes every run as JSON Lines, oldest first, from the store in use: PostgreSQL when `HPC_OPS_DATABASE_URL` is set, otherwise `--record`. agent-evals grades the output the same way as `runs.jsonl`. Records exported from PostgreSQL hold the same values, but their keys come back in a different order, because `jsonb` does not keep key order.
+
+```bash
+uv run hpc-ops runs export --output runs-export.jsonl
+```
+
 The PostgreSQL tests run when `HPC_OPS_TEST_DATABASE_URL` names a database they may empty:
 
 ```bash
