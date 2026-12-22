@@ -2,24 +2,54 @@
 
 Each test runs once per backend in BACKENDS and uses only the RunStore interface, so
 a new backend passes by being added to the store fixture.
+
+PostgreSQL runs only when HPC_OPS_TEST_DATABASE_URL names a database the tests may
+empty, for example postgresql://postgres:postgres@localhost:5432/hpcops_test; CI starts
+one as a service container.
 """
 
-from collections.abc import Callable
+import os
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from psycopg import AsyncConnection
 
+from hpc_ops.postgres_store import PostgresRunStore
 from hpc_ops.runs import JsonlRunStore, RunStore
+
+TEST_DATABASE_URL = os.environ.get("HPC_OPS_TEST_DATABASE_URL", "")
+
+
+async def _empty_postgres(url: str) -> None:
+    """Drop every table, so each test starts from an empty database and migrates again."""
+    async with await AsyncConnection.connect(url, autocommit=True) as conn:
+        await conn.execute("DROP TABLE IF EXISTS runs, schema_migrations")
+
+
+def _postgres(_folder: Path) -> RunStore:
+    if not TEST_DATABASE_URL:
+        pytest.skip("HPC_OPS_TEST_DATABASE_URL is not set")
+    return PostgresRunStore(TEST_DATABASE_URL)
+
 
 BACKENDS: dict[str, Callable[[Path], RunStore]] = {
     "jsonl": lambda folder: JsonlRunStore(folder / "runs" / "runs.jsonl"),
+    "postgres": _postgres,
 }
 
 
 @pytest.fixture(params=sorted(BACKENDS))
-def store(request: pytest.FixtureRequest, tmp_path: Path) -> RunStore:
-    return BACKENDS[request.param](tmp_path)
+async def store(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[RunStore]:
+    made = BACKENDS[request.param](tmp_path)
+    if isinstance(made, PostgresRunStore):
+        await _empty_postgres(TEST_DATABASE_URL)
+    await made.open()
+    try:
+        yield made
+    finally:
+        await made.close()
 
 
 def _run(n: int, question: str, clusters: list[str] | None = None, **extra: Any) -> dict[str, Any]:
@@ -116,5 +146,25 @@ async def test_export_yields_every_record_as_appended_oldest_first(store: RunSto
     assert [record async for record in store.export()] == records
 
 
-def test_describe_names_the_store_without_secrets(store: RunStore) -> None:
+@pytest.mark.anyio
+async def test_a_cursor_or_id_that_names_no_run_finds_nothing(store: RunStore) -> None:
+    await store.append(_run(1, "q1"))
+
+    assert await store.page(before=_id(9)) == {"runs": [], "next": None}
+    assert await store.page(before="not-a-run-id") == {"runs": [], "next": None}
+    assert await store.get(_id(9)) is None
+    assert await store.get("not-a-run-id") is None
+
+
+@pytest.mark.anyio
+async def test_search_text_is_matched_literally(store: RunStore) -> None:
+    await store.append(_run(1, "Why is usage at 100% on pool_a?"))
+    await store.append(_run(2, "Why is usage at 1000 on poolXa?"))
+
+    assert [r["runId"] for r in (await store.page("100%"))["runs"]] == [_id(1)]
+    assert [r["runId"] for r in (await store.page("pool_a"))["runs"]] == [_id(1)]
+
+
+@pytest.mark.anyio
+async def test_describe_names_the_store_without_secrets(store: RunStore) -> None:
     assert store.describe()

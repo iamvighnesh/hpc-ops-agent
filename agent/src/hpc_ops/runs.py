@@ -34,6 +34,14 @@ class RunStore(Protocol):
         """Where the records go, for messages such as "recorded in ..."; no secrets."""
         ...
 
+    async def open(self) -> None:
+        """Connect and prepare the store; called once before any other method."""
+        ...
+
+    async def close(self) -> None:
+        """Release connections; called once when done."""
+        ...
+
     async def append(self, record: dict[str, Any]) -> None:
         """Keep one record, as run_record.build_record made it."""
         ...
@@ -83,6 +91,12 @@ class JsonlRunStore:
 
     def describe(self) -> str:
         return str(self.path)
+
+    async def open(self) -> None:
+        pass
+
+    async def close(self) -> None:
+        pass
 
     async def append(self, record: dict[str, Any]) -> None:
         append_record(self.path, record)

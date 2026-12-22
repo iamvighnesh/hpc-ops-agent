@@ -28,8 +28,13 @@ from hpc_ops.auth import (
 from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall
 from hpc_ops.model import Effort
+from hpc_ops.postgres_store import (
+    DATABASE_URL_ENV,
+    DatabaseUnavailableError,
+    PostgresRunStore,
+)
 from hpc_ops.run_record import USER_KEY_NAME, RunSettings
-from hpc_ops.runs import JsonlRunStore
+from hpc_ops.runs import JsonlRunStore, RunStore
 from hpc_ops.service import AskConfig, ask
 from hpc_ops.sweep import DEFAULT_INTERVAL_SECONDS
 from hpc_ops.telemetry import build_tracer_provider
@@ -169,7 +174,10 @@ def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
         "--record",
         type=Path,
         default=DEFAULT_RECORD,
-        help=f"JSONL file each run is appended to (default: {DEFAULT_RECORD})",
+        help=(
+            f"JSONL file each run is appended to (default: {DEFAULT_RECORD}); with "
+            f"{DATABASE_URL_ENV} set, runs go to PostgreSQL and the user-id key stays here"
+        ),
     )
     parser.add_argument("--no-record", action="store_true", help="do not record the run")
 
@@ -201,7 +209,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except anthropic.AnthropicError as err:
         print(f"hpc-ops: model call failed: {err}", file=sys.stderr)
         return 2
-    except ServerStartError as err:
+    except (ServerStartError, DatabaseUnavailableError) as err:
         print(f"hpc-ops: {err}", file=sys.stderr)
         return 2
     finally:
@@ -233,9 +241,15 @@ def ask_config(args: argparse.Namespace) -> AskConfig:
         server=args.server,
         server_args=tuple(flags),
         settings=settings,
-        store=None if args.no_record else JsonlRunStore(args.record),
+        store=None if args.no_record else run_store(args.record),
         user_key_file=None if args.no_record else args.record.parent / USER_KEY_NAME,
     )
+
+
+def run_store(record: Path) -> RunStore:
+    """PostgreSQL when HPC_OPS_DATABASE_URL is set (ADR 0004), else the JSONL file record."""
+    url = os.environ.get(DATABASE_URL_ENV, "").strip()
+    return PostgresRunStore(url) if url else JsonlRunStore(record)
 
 
 def server_args(args: argparse.Namespace) -> list[str]:
@@ -287,14 +301,20 @@ def server_args(args: argparse.Namespace) -> list[str]:
 async def _ask(args: argparse.Namespace, config: AskConfig) -> int:
     model = AnthropicModel(args.model, effort=args.effort, prompt_cache=args.prompt_cache)
     printer = _print_agent_tool_call if args.mode == "multi" else _print_tool_call
-    outcome = await ask(
-        args.question,
-        config,
-        model=model,
-        mode=args.mode,
-        on_tool_call=printer,
-        clusters=args.scope,
-    )
+    if config.store is not None:
+        await config.store.open()
+    try:
+        outcome = await ask(
+            args.question,
+            config,
+            model=model,
+            mode=args.mode,
+            on_tool_call=printer,
+            clusters=args.scope,
+        )
+    finally:
+        if config.store is not None:
+            await config.store.close()
     result, usage = outcome.result, outcome.usage
 
     if result.answer:

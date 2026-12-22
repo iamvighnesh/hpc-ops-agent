@@ -33,6 +33,15 @@ uv run hpc-ops ask --mode multi "Why is rl-sweep-1 still pending?"
 
 Each run is appended as one JSON line to `runs/runs.jsonl` (change with `--record`, turn off with `--no-record`). A record holds the settings, mode, outcome, answer, token usage, and every model turn and tool call. In multi mode it also lists each sub-agent run with its question, answer, usage and messages, and the top-level usage is the total for all agents. The `runs/` folder is not committed.
 
+To keep runs in PostgreSQL instead, so that several API replicas share one history, set `HPC_OPS_DATABASE_URL` to a standard connection URI, for example `postgresql://hpcops:PASSWORD@db.example.com:5432/hpcops?sslmode=verify-full`. Any supported PostgreSQL version works, managed or self-hosted (CI tests 18): the store uses only core SQL and `jsonb` ([ADR 0004](../docs/adr/0004-run-storage.md)). A remote host without `sslmode=require`, `verify-ca` or `verify-full` is refused. On start the agent applies the numbered SQL files in `src/hpc_ops/migrations/` that the database has not seen, recorded in `schema_migrations`. The user-id key stays in the folder of `--record`.
+
+The PostgreSQL tests run when `HPC_OPS_TEST_DATABASE_URL` names a database they may empty:
+
+```bash
+docker run -d --name hpcops-test-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=hpcops_test -p 5432:5432 postgres:18
+HPC_OPS_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/hpcops_test uv run pytest
+```
+
 ## Prompt caching
 
 Prompt caching is on by default. Each model request marks two cache breakpoints with the 5-minute TTL: one on the system prompt, which caches the tool definitions and the system prompt together, and the request-level automatic breakpoint, which caches the conversation so far. Later turns of the same question then read that prefix from the cache instead of paying full input price for it. In multi mode each agent has its own system prompt, so each gets its own cache entry. `--no-prompt-cache` sends requests without breakpoints, on `ask` and on `serve`.
