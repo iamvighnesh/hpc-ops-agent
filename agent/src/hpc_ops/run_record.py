@@ -7,13 +7,20 @@ blocks (such as thinking signatures) are not written.
 Each record also says which code and prompt produced it: the package version, the git
 commit and whether the tree had uncommitted changes, and a hash of the prompts.
 
+When the API runs with sign-in on, a record names who asked by userId: a keyed hash
+of the token's issuer and subject (see user_id), never the IdP's own ids or the
+person's name. Runs from the CLI, or with sign-in off, have a userId of null.
+
 A record says which mode answered: "single" for one agent with every tool, or "multi"
 for the orchestrator and its sub-agents. In multi mode, messages are the orchestrator's,
 each sub-agent run is listed under subagents, and usage is the total of all of them.
 """
 
 import hashlib
+import hmac
 import json
+import os
+import secrets
 import subprocess
 import uuid
 from collections.abc import Sequence
@@ -38,6 +45,10 @@ from hpc_ops.subagents import SubAgentRun
 SCHEMA_VERSION = 2
 
 type Mode = Literal["single", "multi"]
+
+# The secret beside the run file that turns a user's issuer and subject into a userId.
+USER_KEY_NAME = ".user-key"
+USER_KEY_BYTES = 32
 
 # The package's own folder: git commands run here, so the commit is the agent's,
 # whatever folder the CLI was started from.
@@ -102,6 +113,39 @@ def _git(repo_dir: Path, *args: str) -> str | None:
     return completed.stdout.strip()
 
 
+def user_key(record: Path) -> bytes:
+    """Return the user-id key kept beside the run file, creating it on first use.
+
+    The key stays on this machine, so records copied elsewhere (such as eval fixtures)
+    cannot be traced back to a person. Deleting it gives every user a new userId.
+    """
+    path = record.parent / USER_KEY_NAME
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            # O_EXCL: if two processes start together, the second reads the first's key.
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "wb") as file:
+                file.write(secrets.token_bytes(USER_KEY_BYTES))
+    key = path.read_bytes()
+    if len(key) != USER_KEY_BYTES:
+        raise ValueError(f"{path} is not a {USER_KEY_BYTES}-byte key; delete it to make a new one")
+    return key
+
+
+def user_id(key: bytes, issuer: str, subject: str) -> str:
+    """Return the opaque id for one user: HMAC-SHA256 of issuer and subject, 32 hex digits.
+
+    The same person gets the same id in every run; without the key, the id reveals
+    neither the issuer nor the subject.
+    """
+    message = f"{issuer}\n{subject}".encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()[:32]
+
+
 def build_record(
     question: str,
     result: AgentResult,
@@ -113,8 +157,9 @@ def build_record(
     run_id: str | None = None,
     mode: Mode = "single",
     subagents: Sequence[SubAgentRun] = (),
+    user: str | None = None,
 ) -> dict[str, Any]:
-    """Return the JSON-ready record for one run."""
+    """Return the JSON-ready record for one run; user is the asker's userId, if known."""
     usage = sum((run.result.usage for run in subagents), result.usage)
     return {
         "schemaVersion": SCHEMA_VERSION,
@@ -126,6 +171,7 @@ def build_record(
         "agentDirty": provenance.dirty,
         "promptSha256": provenance.prompt_sha256,
         "mode": mode,
+        "userId": user,
         "settings": {
             "model": settings.model,
             "effort": settings.effort,

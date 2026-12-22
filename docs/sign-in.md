@@ -15,6 +15,12 @@ With sign-in on, the web UI signs users in with an OpenID Connect identity provi
 
 With sign-in off, whether by `auto` or `--auth off`, `serve` listens only on this machine (`127.0.0.1`, `localhost` or `::1`): a `--host` any other machine can reach stops it at start, because an open API lets anyone ask about the clusters and read every recorded run.
 
+## Who asked each run
+
+With sign-in on and run recording on, each run record has a `userId`: an HMAC-SHA256 of the token's issuer and subject (the `oid` claim for Microsoft Entra ID, otherwise `sub`), cut to 32 hex digits. The key is a random 32-byte file, `.user-key`, made beside the run file on first use (`agent/runs/.user-key` by default, ignored by git) and readable only by its owner. Records never hold the IdP's ids, names or usernames, so a record copied elsewhere, such as an eval fixture, names nobody while the key stays on this machine.
+
+The same person gets the same `userId` in every run. Deleting `.user-key` gives everyone a new one, and earlier runs then read as asked by another user. Runs from the CLI, or with sign-in off, record `userId` as `null`. The web UI shows "Asked by" in a recorded run's details: you, another signed-in user, or not recorded. The API sends only that comparison, never the `userId` itself.
+
 ## How it fits together
 
 ```mermaid

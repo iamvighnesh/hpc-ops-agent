@@ -121,3 +121,22 @@ def test_multi_mode_lists_the_orchestrator_then_each_subagent() -> None:
         ("orchestrator", "ask_cluster_health"),
         ("cluster-health", "get_nodepool_status"),
     ]
+
+
+def test_a_run_says_whether_the_viewer_asked_it(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "runs.jsonl",
+        _run(1, "mine", userId="a" * 32),
+        _run(2, "theirs", userId="b" * 32),
+        _run(3, "no sign-in", userId=None),
+        _run(4, "before 0.14"),
+    )
+    runs = RunFile(path)
+
+    def asked(n: int, viewer: str | None) -> Any:
+        run = runs.get(f"00000000-0000-0000-0000-{n:012d}", viewer)
+        assert run is not None and "userId" not in run
+        return run["askedBy"]
+
+    assert [asked(n, "a" * 32) for n in (1, 2, 3, 4)] == ["you", "other", None, None]
+    assert asked(1, None) == "other"

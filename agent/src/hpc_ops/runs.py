@@ -61,11 +61,14 @@ class RunFile:
             "next": chosen[-1]["runId"] if more and chosen else None,
         }
 
-    def get(self, run_id: str) -> dict[str, Any] | None:
-        """Return one run as the Chats view shows it, or None if no run has that id."""
+    def get(self, run_id: str, viewer: str | None = None) -> dict[str, Any] | None:
+        """Return one run as the Chats view shows it, or None if no run has that id.
+
+        viewer is the userId of the person asking for it, to say whether they asked.
+        """
         for record in reversed(self.records()):
             if record["runId"] == run_id:
-                return detail(record)
+                return detail(record, viewer)
         return None
 
 
@@ -86,8 +89,19 @@ def summary(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def detail(record: dict[str, Any]) -> dict[str, Any]:
-    """A run with its answer, tool calls in call order, usage and settings."""
+def asked_by(record: dict[str, Any], viewer: str | None) -> str | None:
+    """ "you" or "other" for a run with a userId, None for one asked without sign-in.
+
+    Only this comparison leaves the server: the userId itself is not sent.
+    """
+    user = record.get("userId")
+    if not isinstance(user, str):
+        return None
+    return "you" if user == viewer else "other"
+
+
+def detail(record: dict[str, Any], viewer: str | None = None) -> dict[str, Any]:
+    """A run with its answer, tool calls in call order, usage, settings and who asked."""
     return {
         **summary(record),
         "answer": record.get("answer"),
@@ -98,6 +112,7 @@ def detail(record: dict[str, Any]) -> dict[str, Any]:
         "agentCommit": record.get("agentCommit"),
         "agentDirty": record.get("agentDirty"),
         "promptSha256": record.get("promptSha256"),
+        "askedBy": asked_by(record, viewer),
         "tools": tool_calls(record),
     }
 

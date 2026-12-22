@@ -211,6 +211,8 @@ export interface RunDetail extends RunSummary {
   agentCommit: string | null;
   agentDirty: boolean | null;
   promptSha256: string | null;
+  // Whether the signed-in user asked the run; null when it was asked without sign-in.
+  askedBy: "you" | "other" | null;
   tools: RecordedTool[];
 }
 

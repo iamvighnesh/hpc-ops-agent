@@ -1,3 +1,4 @@
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,9 @@ from hpc_ops.auth import (
     TokenVerifier,
     User,
 )
-from hpc_ops.run_record import RunSettings
+from hpc_ops.messages import AssistantMessage, Usage
+from hpc_ops.model import FakeModel
+from hpc_ops.run_record import RunSettings, user_id, user_key
 from hpc_ops.service import AskConfig
 
 TENANT = "11111111-1111-1111-1111-111111111111"
@@ -165,6 +168,7 @@ def test_a_valid_token_names_the_user() -> None:
         subject="44444444-4444-4444-4444-444444444444",
         name="Ada Lovelace",
         username="ada@example.com",
+        issuer=ENTRA.issuer,
     )
 
 
@@ -203,7 +207,9 @@ def test_none_algorithm_is_rejected() -> None:
 @pytest.mark.parametrize("scope", ["openid hpc-ops", ["openid", "hpc-ops"]], ids=["string", "list"])
 def test_other_idps_put_scopes_in_a_scope_claim(scope: str | list[str]) -> None:
     user = local(GENERIC).verify(generic_token(scope=scope))
-    assert user == User(subject="f1e2d3", name="Ada Lovelace", username="grace@example.com")
+    assert user == User(
+        subject="f1e2d3", name="Ada Lovelace", username="grace@example.com", issuer=GENERIC.issuer
+    )
     with pytest.raises(MissingScope):
         local(GENERIC).verify(generic_token(scope="openid"))
 
@@ -441,3 +447,34 @@ def test_with_auth_off_nothing_needs_a_token(tmp_path: Path) -> None:
     settings = client.get("/api/settings").json()
     assert settings["auth"] == "off"
     assert settings["authIssuer"] is None
+
+
+def test_with_auth_on_runs_record_who_asked_without_their_ids(
+    server_binary: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "runs" / "runs.jsonl"
+    config = AskConfig(
+        server=str(server_binary),
+        server_args=("-backend", "fake", "-scenario", "default"),
+        settings=RunSettings(model="fake", effort="high", max_turns=10),
+        record=record,
+    )
+    reply = [AssistantMessage("Out of scope.", usage=Usage(10, 5))]
+    app = create_app(config, auth=ENTRA, verifier=VERIFIER, model_factory=lambda: FakeModel(reply))
+    client = TestClient(app)
+    ada = {"Authorization": f"Bearer {token()}"}
+    grace = {"Authorization": f"Bearer {token(oid='55555555-5555-5555-5555-555555555555')}"}
+
+    client.post("/api/ask", json={"question": "What is 1+1?"}, headers=ada)
+
+    [line] = record.read_text(encoding="utf-8").splitlines()
+    assert '"userId"' in line
+    assert "44444444" not in line and "Ada" not in line and "ada@" not in line
+    run_id = json.loads(line)["runId"]
+    expected = user_id(user_key(record), ENTRA.issuer, "44444444-4444-4444-4444-444444444444")
+    assert json.loads(line)["userId"] == expected
+
+    mine = client.get(f"/api/runs/{run_id}", headers=ada).json()
+    assert mine["askedBy"] == "you"
+    assert "userId" not in mine
+    assert client.get(f"/api/runs/{run_id}", headers=grace).json()["askedBy"] == "other"

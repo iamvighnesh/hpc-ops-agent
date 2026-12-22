@@ -35,7 +35,13 @@ export function runFromRecord(detail: RunDetail): Run {
           },
     error:
       detail.answer === null ? `The run ended with outcome “${detail.outcome ?? "unknown"}” and no answer.` : null,
-    recorded: { startedAt: detail.startedAt, durationSeconds: detail.durationSeconds, agentVersion: detail.agentVersion },
+    recorded: {
+      startedAt: detail.startedAt,
+      durationSeconds: detail.durationSeconds,
+      agentVersion: detail.agentVersion,
+      // Records from before 0.14.0 have no askedBy.
+      askedBy: detail.askedBy ?? null,
+    },
   };
 }
 

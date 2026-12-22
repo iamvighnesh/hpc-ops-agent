@@ -214,6 +214,8 @@ class User:
     subject: str
     name: str | None
     username: str | None
+    # The token's iss: subjects are unique only within one issuer.
+    issuer: str
 
 
 class InvalidToken(Exception):
@@ -368,4 +370,5 @@ class TokenVerifier:
             subject=str(claims.get("oid") or claims["sub"]),
             name=claims.get("name"),
             username=claims.get("preferred_username") or claims.get("email"),
+            issuer=str(claims["iss"]),
         )

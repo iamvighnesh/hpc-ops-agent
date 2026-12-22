@@ -127,6 +127,7 @@ describe("a past chat", () => {
     const details = screen.getByRole("tabpanel", { name: "Run details" });
     expect(details).toHaveTextContent("Agent version0.12.0");
     expect(details).toHaveTextContent("Tokens3,600 in · 240 out");
+    expect(details).toHaveTextContent("Asked byYou");
   });
 
   it("asks the same question again as a new run on Home", async () => {
@@ -179,6 +180,13 @@ describe("chat helpers", () => {
     expect(run.answer).toBeNull();
     expect(run.error).toBe("The run ended with outcome “turn_limit” and no answer.");
     expect(run.tools[0]).toMatchObject({ isError: true, output: expect.stringContaining("No result was recorded") });
+  });
+
+  it("says who asked a run, and nothing for records from before 0.14.0", () => {
+    expect(runFromRecord({ ...runFixture(), askedBy: "other" }).recorded?.askedBy).toBe("other");
+    const older: Partial<RunDetail> = { ...runFixture() };
+    delete older.askedBy;
+    expect(runFromRecord(older as RunDetail).recorded?.askedBy).toBeNull();
   });
 
   it("names clusters and times briefly", () => {
