@@ -1,29 +1,69 @@
-"""Read recorded runs back from the JSONL run file, for the web UI's Chats view.
+"""Where run records are kept, and how the web UI's Chats view reads them back.
 
-The file is the one `hpc-ops ask` and `hpc-ops serve` append to (see run_record.py).
-Every run in it is listed, whichever interface asked it. Runs are appended in the
-order they finish, so the newest is last; lists come newest first.
+RunStore is the one interface the CLI, the API and service.ask use (ADR 0004): append
+a record, list runs a page at a time, read one back, and export every record. Each
+backend stores the record as run_record.build_record makes it, and shapes it for the
+API with summary() and detail() here, so every backend answers the same way.
 
-A line that is not a JSON object with a runId is skipped, so a half-written last
-line (a run still being appended) or a hand edit does not break the list.
+JsonlRunStore keeps records in a JSON Lines file, the default. Every run in it is
+listed, whichever interface asked it. Runs are appended in the order they finish, so
+the newest is last; lists come newest first. A line that is not a JSON object with a
+runId is skipped, so a half-written last line (a run still being appended) or a hand
+edit does not break the list.
 """
 
 import json
 import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from hpc_ops import telemetry
+from hpc_ops.run_record import append_record
 
 _log = logging.getLogger(__name__)
 
 MAX_LIMIT = 100
 
 
+class RunStore(Protocol):
+    """Where run records are appended and read back."""
+
+    def describe(self) -> str:
+        """Where the records go, for messages such as "recorded in ..."; no secrets."""
+        ...
+
+    async def append(self, record: dict[str, Any]) -> None:
+        """Keep one record, as run_record.build_record made it."""
+        ...
+
+    async def page(
+        self, query: str = "", limit: int = 50, before: str | None = None
+    ) -> dict[str, Any]:
+        """Return run summaries newest first, with the cursor for the next page.
+
+        query keeps runs whose question or cluster names contain it, case ignored.
+        before is the runId of the last run of the previous page. next is None on
+        the last page.
+        """
+        ...
+
+    async def get(self, run_id: str, viewer: str | None = None) -> dict[str, Any] | None:
+        """Return one run as the Chats view shows it, or None if no run has that id.
+
+        viewer is the userId of the person asking for it, to say whether they asked.
+        """
+        ...
+
+    def export(self) -> AsyncIterator[dict[str, Any]]:
+        """Yield every record as it was appended, oldest first."""
+        ...
+
+
 @dataclass(slots=True)
-class RunFile:
-    """The records in one run file, parsed again only when the file changes."""
+class JsonlRunStore:
+    """Records in one JSON Lines file, parsed again only when the file changes."""
 
     path: Path
     _stamp: tuple[int, int] | None = field(default=None, init=False)
@@ -41,13 +81,15 @@ class RunFile:
             self._stamp = stamp
         return self._records
 
-    def page(self, query: str = "", limit: int = 50, before: str | None = None) -> dict[str, Any]:
-        """Return run summaries newest first, with the cursor for the next page.
+    def describe(self) -> str:
+        return str(self.path)
 
-        query keeps runs whose question or cluster names contain it, case ignored.
-        before is the runId of the last run of the previous page. next is None on
-        the last page.
-        """
+    async def append(self, record: dict[str, Any]) -> None:
+        append_record(self.path, record)
+
+    async def page(
+        self, query: str = "", limit: int = 50, before: str | None = None
+    ) -> dict[str, Any]:
         needle = query.strip().casefold()
         newest_first = [r for r in reversed(self.records()) if _matches(r, needle)]
         start = 0
@@ -61,15 +103,15 @@ class RunFile:
             "next": chosen[-1]["runId"] if more and chosen else None,
         }
 
-    def get(self, run_id: str, viewer: str | None = None) -> dict[str, Any] | None:
-        """Return one run as the Chats view shows it, or None if no run has that id.
-
-        viewer is the userId of the person asking for it, to say whether they asked.
-        """
+    async def get(self, run_id: str, viewer: str | None = None) -> dict[str, Any] | None:
         for record in reversed(self.records()):
             if record["runId"] == run_id:
                 return detail(record, viewer)
         return None
+
+    async def export(self) -> AsyncIterator[dict[str, Any]]:
+        for record in self.records():
+            yield record
 
 
 def summary(record: dict[str, Any]) -> dict[str, Any]:

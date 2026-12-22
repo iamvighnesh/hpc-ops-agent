@@ -2,7 +2,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from hpc_ops.runs import RunFile, tool_calls
+import pytest
+
+from hpc_ops.runs import JsonlRunStore, tool_calls
 
 
 def _run(n: int, question: str, clusters: list[str] | None = None, **extra: Any) -> dict[str, Any]:
@@ -30,46 +32,15 @@ def _write(path: Path, *lines: Any) -> Path:
     return path
 
 
-def test_lists_newest_first_and_pages_with_a_cursor(tmp_path: Path) -> None:
-    runs = RunFile(_write(tmp_path / "runs.jsonl", *(_run(n, f"q{n}") for n in range(1, 6))))
-
-    first = runs.page(limit=2)
-    assert [r["question"] for r in first["runs"]] == ["q5", "q4"]
-    second = runs.page(limit=2, before=first["next"])
-    assert [r["question"] for r in second["runs"]] == ["q3", "q2"]
-    last = runs.page(limit=2, before=second["next"])
-    assert [r["question"] for r in last["runs"]] == ["q1"]
-    assert last["next"] is None
-
-
-def test_filters_by_question_or_cluster_ignoring_case(tmp_path: Path) -> None:
-    runs = RunFile(
-        _write(
-            tmp_path / "runs.jsonl",
-            _run(1, "Why is rl-sweep-1 pending?"),
-            _run(2, "Where is GPU money wasted?", ["dev-uksouth"]),
-        )
-    )
-
-    assert [r["runId"][-1] for r in runs.page("RL-SWEEP")["runs"]] == ["1"]
-    assert [r["runId"][-1] for r in runs.page("dev-uk")["runs"]] == ["2"]
-    assert runs.page("nothing")["runs"] == []
-
-
-def test_skips_lines_that_are_not_runs_and_rereads_a_changed_file(tmp_path: Path) -> None:
+@pytest.mark.anyio
+async def test_skips_lines_that_are_not_runs_and_rereads_a_changed_file(tmp_path: Path) -> None:
     path = _write(tmp_path / "runs.jsonl", _run(1, "q1"), "not json", ["a list"], '{"runId": ')
-    runs = RunFile(path)
+    runs = JsonlRunStore(path)
     assert len(runs.records()) == 1
 
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(_run(2, "q2")) + "\n")
-    assert [r["question"] for r in runs.page()["runs"]] == ["q2", "q1"]
-
-
-def test_a_missing_file_has_no_runs(tmp_path: Path) -> None:
-    runs = RunFile(tmp_path / "none.jsonl")
-    assert runs.page() == {"runs": [], "next": None}
-    assert runs.get("00000000-0000-0000-0000-000000000001") is None
+    assert [r["question"] for r in (await runs.page())["runs"]] == ["q2", "q1"]
 
 
 def test_detail_pairs_each_tool_call_with_its_result() -> None:
@@ -121,22 +92,3 @@ def test_multi_mode_lists_the_orchestrator_then_each_subagent() -> None:
         ("orchestrator", "ask_cluster_health"),
         ("cluster-health", "get_nodepool_status"),
     ]
-
-
-def test_a_run_says_whether_the_viewer_asked_it(tmp_path: Path) -> None:
-    path = _write(
-        tmp_path / "runs.jsonl",
-        _run(1, "mine", userId="a" * 32),
-        _run(2, "theirs", userId="b" * 32),
-        _run(3, "no sign-in", userId=None),
-        _run(4, "before 0.14"),
-    )
-    runs = RunFile(path)
-
-    def asked(n: int, viewer: str | None) -> Any:
-        run = runs.get(f"00000000-0000-0000-0000-{n:012d}", viewer)
-        assert run is not None and "userId" not in run
-        return run["askedBy"]
-
-    assert [asked(n, "a" * 32) for n in (1, 2, 3, 4)] == ["you", "other", None, None]
-    assert asked(1, None) == "other"

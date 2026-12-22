@@ -27,6 +27,7 @@ from hpc_ops.auth import (
 from hpc_ops.messages import AssistantMessage, Usage
 from hpc_ops.model import FakeModel
 from hpc_ops.run_record import RunSettings, user_id, user_key
+from hpc_ops.runs import JsonlRunStore
 from hpc_ops.service import AskConfig
 
 TENANT = "11111111-1111-1111-1111-111111111111"
@@ -375,7 +376,7 @@ def _client(
         server=str(tmp_path / "unused"),
         server_args=(),
         settings=RunSettings(model="fake", effort="high", max_turns=10),
-        record=None,
+        store=None,
     )
     return TestClient(create_app(config, auth=auth, verifier=verifier if auth else None))
 
@@ -457,7 +458,8 @@ def test_with_auth_on_runs_record_who_asked_without_their_ids(
         server=str(server_binary),
         server_args=("-backend", "fake", "-scenario", "default"),
         settings=RunSettings(model="fake", effort="high", max_turns=10),
-        record=record,
+        store=JsonlRunStore(record),
+        user_key_file=tmp_path / "runs" / ".user-key",
     )
     reply = [AssistantMessage("Out of scope.", usage=Usage(10, 5))]
     app = create_app(config, auth=ENTRA, verifier=VERIFIER, model_factory=lambda: FakeModel(reply))
@@ -471,7 +473,11 @@ def test_with_auth_on_runs_record_who_asked_without_their_ids(
     assert '"userId"' in line
     assert "44444444" not in line and "Ada" not in line and "ada@" not in line
     run_id = json.loads(line)["runId"]
-    expected = user_id(user_key(record), ENTRA.issuer, "44444444-4444-4444-4444-444444444444")
+    expected = user_id(
+        user_key(tmp_path / "runs" / ".user-key"),
+        ENTRA.issuer,
+        "44444444-4444-4444-4444-444444444444",
+    )
     assert json.loads(line)["userId"] == expected
 
     mine = client.get(f"/api/runs/{run_id}", headers=ada).json()

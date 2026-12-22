@@ -28,7 +28,8 @@ from hpc_ops.auth import (
 from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall
 from hpc_ops.model import Effort
-from hpc_ops.run_record import RunSettings
+from hpc_ops.run_record import USER_KEY_NAME, RunSettings
+from hpc_ops.runs import JsonlRunStore
 from hpc_ops.service import AskConfig, ask
 from hpc_ops.sweep import DEFAULT_INTERVAL_SECONDS
 from hpc_ops.telemetry import build_tracer_provider
@@ -232,7 +233,8 @@ def ask_config(args: argparse.Namespace) -> AskConfig:
         server=args.server,
         server_args=tuple(flags),
         settings=settings,
-        record=None if args.no_record else args.record,
+        store=None if args.no_record else JsonlRunStore(args.record),
+        user_key_file=None if args.no_record else args.record.parent / USER_KEY_NAME,
     )
 
 
@@ -302,8 +304,10 @@ async def _ask(args: argparse.Namespace, config: AskConfig) -> int:
         f"{usage.output_tokens} output tokens",
         file=sys.stderr,
     )
-    if config.record is not None:
-        print(f"hpc-ops: run {outcome.run_id} recorded in {config.record}", file=sys.stderr)
+    if config.store is not None:
+        print(
+            f"hpc-ops: run {outcome.run_id} recorded in {config.store.describe()}", file=sys.stderr
+        )
     if result.outcome != "answered":
         print(f"hpc-ops: stopped after {result.turns} turns: {result.outcome}", file=sys.stderr)
         return 1

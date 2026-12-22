@@ -17,13 +17,8 @@ from hpc_ops.agent import SYSTEM_PROMPT, AgentResult, run_agent
 from hpc_ops.mcp_tools import McpTools, ToolOutput
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
-from hpc_ops.run_record import (
-    Mode,
-    RunSettings,
-    append_record,
-    build_record,
-    current_provenance,
-)
+from hpc_ops.run_record import Mode, RunSettings, build_record, current_provenance
+from hpc_ops.runs import RunStore
 from hpc_ops.subagents import MULTI_AGENT_PROMPTS, SubAgentObserver, run_multi_agent
 
 
@@ -34,8 +29,10 @@ class AskConfig:
     server: str
     server_args: tuple[str, ...]
     settings: RunSettings
-    # The JSONL file each run is appended to; None turns recording off.
-    record: Path | None
+    # Where each run is recorded; None turns recording off.
+    store: RunStore | None
+    # The secret that turns a signed-in user into a userId (run_record.user_key).
+    user_key_file: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +106,7 @@ async def ask(
     duration = time.perf_counter() - start
 
     record = None
-    if config.record is not None:
+    if config.store is not None:
         record = build_record(
             question,
             result,
@@ -122,7 +119,7 @@ async def ask(
             subagents=subagents,
             user=user,
         )
-        append_record(config.record, record)
+        await config.store.append(record)
     return AskOutcome(run_id=run_id, result=result, usage=usage, record=record)
 
 
