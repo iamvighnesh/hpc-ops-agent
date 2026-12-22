@@ -221,7 +221,7 @@ def test_ask_prints_the_answer_and_records_the_run(
     assert record["settings"]["backend"] == "fake"
     assert record["settings"]["scenario"] == "default"
     assert record["settings"]["clusters"] is None
-    assert record["agentVersion"] == "0.12.0"
+    assert record["agentVersion"] == "0.13.0"
     assert len(record["promptSha256"]) == 64
 
 
