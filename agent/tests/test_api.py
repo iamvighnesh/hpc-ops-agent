@@ -14,6 +14,7 @@ from hpc_ops.api import create_app
 from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
 from hpc_ops.model import FakeModel, ModelClient
 from hpc_ops.run_record import RunSettings, current_provenance
+from hpc_ops.runs import JsonlRunStore
 from hpc_ops.service import AskConfig
 from hpc_ops.subagents import MULTI_AGENT_PROMPTS
 
@@ -28,7 +29,7 @@ def _config(server: Path, record: Path | None) -> AskConfig:
         server=str(server),
         server_args=("-backend", "fake", "-scenario", "default"),
         settings=SETTINGS,
-        record=record,
+        store=None if record is None else JsonlRunStore(record),
     )
 
 
@@ -37,7 +38,7 @@ def _fleet_config(server: Path, clusters_file: Path, record: Path | None = None)
         server=str(server),
         server_args=("-clusters", str(clusters_file)),
         settings=SETTINGS,
-        record=record,
+        store=None if record is None else JsonlRunStore(record),
     )
 
 

@@ -246,20 +246,19 @@ def test_kube_run_records_backend_and_cluster_name_without_a_scenario() -> None:
     }
 
 
-def test_user_key_is_made_once_beside_the_run_file_and_kept_private(tmp_path: Path) -> None:
-    record = tmp_path / "runs" / "runs.jsonl"
-    key = user_key(record)
+def test_user_key_is_made_once_and_kept_private(tmp_path: Path) -> None:
     path = tmp_path / "runs" / ".user-key"
+    key = user_key(path)
 
     assert len(key) == 32
     assert path.stat().st_mode & 0o777 == 0o600
-    assert user_key(record) == key
+    assert user_key(path) == key
 
 
 def test_a_damaged_user_key_is_refused(tmp_path: Path) -> None:
     (tmp_path / ".user-key").write_bytes(b"short")
     with pytest.raises(ValueError, match="delete it"):
-        user_key(tmp_path / "runs.jsonl")
+        user_key(tmp_path / ".user-key")
 
 
 def test_user_id_is_stable_per_person_and_reveals_nothing() -> None:

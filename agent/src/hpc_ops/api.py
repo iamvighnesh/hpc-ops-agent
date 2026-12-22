@@ -26,7 +26,7 @@ rejected with 422 before the stream starts.
 
 GET /api/runs lists recorded runs newest first (?q= filters by question or cluster,
 ?limit= and ?before=<runId> page through them), and GET /api/runs/{runId} returns
-one run with its answer and tool calls. Both read the run file (see runs.py) and
+one run with its answer and tool calls. Both read the run store (see runs.py) and
 answer 404 when recording is off. With sign-in and recording on, each run records
 the asker's userId (see run_record.user_id), and a run read back says whether the
 signed-in user asked it (askedBy: "you" or "other"; null for runs without sign-in).
@@ -66,7 +66,7 @@ from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
 from hpc_ops.run_record import Mode, current_provenance, user_id, user_key
-from hpc_ops.runs import MAX_LIMIT, RunFile
+from hpc_ops.runs import MAX_LIMIT, RunStore
 from hpc_ops.service import AskConfig, ask, list_clusters
 from hpc_ops.subagents import MULTI_AGENT_PROMPTS
 from hpc_ops.sweep import FleetSweeper
@@ -159,7 +159,6 @@ def create_app(
 
     make_model = model_factory or default_model
     cache = ClusterCache(config)
-    runs = None if config.record is None else RunFile(config.record)
     sweeper = (
         None
         if sweep_interval is None
@@ -209,7 +208,11 @@ def create_app(
     protected = [Depends(signed_in)]
 
     # Only with sign-in and recording both on is there a user to record.
-    key = None if verifier is None or config.record is None else user_key(config.record)
+    key = (
+        None
+        if verifier is None or config.store is None or config.user_key_file is None
+        else user_key(config.user_key_file)
+    )
 
     def asker(user: Annotated[User | None, Depends(signed_in)]) -> str | None:
         """The signed-in user's userId, or None when sign-in or recording is off."""
@@ -266,7 +269,7 @@ def create_app(
             "scenario": settings.scenario,
             "clusterName": settings.cluster_name,
             "maxTurns": settings.max_turns,
-            "recording": config.record is not None,
+            "recording": config.store is not None,
             "sweepIntervalSeconds": sweep_interval,
             "agentCommit": single.commit,
             "agentDirty": single.dirty,
@@ -299,10 +302,10 @@ def create_app(
         """List the clusters the server serves, as list_clusters reports them."""
         return {"clusters": await cache.get()}
 
-    def run_file() -> RunFile:
-        if runs is None:
+    def run_store() -> RunStore:
+        if config.store is None:
             raise HTTPException(404, "run recording is off")
-        return runs
+        return config.store
 
     @app.get("/api/runs", dependencies=protected)
     async def list_runs(
@@ -311,7 +314,7 @@ def create_app(
         before: Annotated[str | None, Query(pattern=RUN_ID_PATTERN)] = None,
     ) -> dict[str, Any]:
         """List recorded runs newest first, one page at a time."""
-        return run_file().page(q, limit, before)
+        return await run_store().page(q, limit, before)
 
     @app.get("/api/runs/{run_id}", dependencies=protected)
     async def get_run(
@@ -319,7 +322,7 @@ def create_app(
         me: Annotated[str | None, Depends(asker)],
     ) -> dict[str, Any]:
         """Return one recorded run with its answer, tool calls and whether you asked it."""
-        run = run_file().get(run_id, viewer=me)
+        run = await run_store().get(run_id, viewer=me)
         if run is None:
             raise HTTPException(404, "no run with that id")
         return run

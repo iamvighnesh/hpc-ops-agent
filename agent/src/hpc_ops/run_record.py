@@ -113,13 +113,13 @@ def _git(repo_dir: Path, *args: str) -> str | None:
     return completed.stdout.strip()
 
 
-def user_key(record: Path) -> bytes:
-    """Return the user-id key kept beside the run file, creating it on first use.
+def user_key(path: Path) -> bytes:
+    """Return the user-id key in the file at path, creating it on first use.
 
-    The key stays on this machine, so records copied elsewhere (such as eval fixtures)
-    cannot be traced back to a person. Deleting it gives every user a new userId.
+    By default the file is USER_KEY_NAME beside the JSONL run file. The key stays on
+    this machine, so records copied elsewhere (such as eval fixtures) cannot be traced
+    back to a person. Deleting it gives every user a new userId.
     """
-    path = record.parent / USER_KEY_NAME
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
