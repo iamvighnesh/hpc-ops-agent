@@ -2,8 +2,10 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { type View, VIEWS, hrefFor } from "../route";
 import type { Theme } from "../theme";
+import type { Account } from "./AuthGate";
 import styles from "./Header.module.css";
 import { Logo } from "./Logo";
+import { UserMenu } from "./UserMenu";
 
 const LABELS: Record<View, string> = { home: "Home", chats: "Chats", settings: "Settings" };
 
@@ -29,12 +31,15 @@ export function Header({
   theme,
   onToggleTheme,
   onHome,
+  account = null,
 }: {
   view: View;
   theme: Theme;
   onToggleTheme: () => void;
   /** Called when a Home link is clicked, so it also leaves an open answer. */
   onHome: () => void;
+  /** The signed-in person when sign-in is on; null leaves the account menu out. */
+  account?: Account | null;
 }) {
   const themeLabel = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
   return (
@@ -98,6 +103,7 @@ export function Header({
             </svg>
           </span>
         </button>
+        {account && <UserMenu account={account} />}
       </div>
     </header>
   );

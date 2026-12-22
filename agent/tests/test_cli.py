@@ -312,12 +312,87 @@ def test_serve_passes_the_sweep_interval_to_the_app(
     server.touch()
     seen: dict[str, Any] = {}
 
-    def create_app(config: Any, *, sweep_interval: float | None = None) -> str:
+    def create_app(
+        config: Any, *, sweep_interval: float | None = None, auth: Any = None, verifier: Any = None
+    ) -> str:
         seen["sweep_interval"] = sweep_interval
+        seen["auth"] = auth
+        seen["verifier"] = verifier
         return "app"
 
     monkeypatch.setattr(api, "create_app", create_app)
     monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: seen.update(app=app, **kwargs))
 
     assert main(["serve", "--server", str(server), "--no-record", *flags]) == 0
-    assert seen == {"sweep_interval": interval, "app": "app", "host": "127.0.0.1", "port": 8000}
+    assert seen == {
+        "sweep_interval": interval,
+        "auth": None,
+        "verifier": None,
+        "app": "app",
+        "host": "127.0.0.1",
+        "port": 8000,
+    }
+
+
+def test_serve_with_entra_auth_reads_the_ids_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import uvicorn
+
+    from hpc_ops import api
+    from hpc_ops.auth import (
+        API_CLIENT_ENV,
+        SPA_CLIENT_ENV,
+        TENANT_ENV,
+        EntraConfig,
+        TokenVerifier,
+    )
+
+    server = tmp_path / "hpc-ops-mcp"
+    server.touch()
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(api, "create_app", lambda config, **kwargs: seen.update(kwargs))
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: None)
+    monkeypatch.setattr(TokenVerifier, "load_keys", lambda self: 2)
+    monkeypatch.setenv(TENANT_ENV, "t")
+    monkeypatch.setenv(API_CLIENT_ENV, "a")
+    monkeypatch.setenv(SPA_CLIENT_ENV, "s")
+
+    assert main(["serve", "--server", str(server), "--no-record", "--auth", "entra"]) == 0
+    assert seen["auth"] == EntraConfig("t", "a", "s")
+    assert isinstance(seen["verifier"], TokenVerifier)
+    assert "sign-in on: Entra ID tenant t, 2 signing keys" in capsys.readouterr().err
+
+    monkeypatch.delenv(TENANT_ENV)
+    with pytest.raises(SystemExit):
+        main(["serve", "--server", str(server), "--no-record", "--auth", "entra"])
+
+
+def test_serve_stops_when_the_signing_keys_cannot_be_fetched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import uvicorn
+
+    from hpc_ops.auth import (
+        API_CLIENT_ENV,
+        SPA_CLIENT_ENV,
+        TENANT_ENV,
+        KeysUnavailable,
+        TokenVerifier,
+    )
+
+    def unavailable(self: TokenVerifier) -> int:
+        raise KeysUnavailable("cannot fetch signing keys from https://login.example/keys: offline")
+
+    server = tmp_path / "hpc-ops-mcp"
+    server.touch()
+    ran: list[Any] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: ran.append(app))
+    monkeypatch.setattr(TokenVerifier, "load_keys", unavailable)
+    monkeypatch.setenv(TENANT_ENV, "t")
+    monkeypatch.setenv(API_CLIENT_ENV, "a")
+    monkeypatch.setenv(SPA_CLIENT_ENV, "s")
+
+    assert main(["serve", "--server", str(server), "--no-record", "--auth", "entra"]) == 2
+    assert ran == []
+    assert "cannot fetch signing keys" in capsys.readouterr().err

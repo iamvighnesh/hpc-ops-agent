@@ -1,6 +1,6 @@
 {
-  "status": "ok",
   "version": "0.12.0",
+  "auth": "off",
   "model": "claude-opus-5-5",
   "effort": "high",
   "promptCache": true,
@@ -10,7 +10,7 @@
   "maxTurns": 10,
   "recording": true,
   "sweepIntervalSeconds": 300.0,
-  "agentCommit": "28ec142",
+  "agentCommit": "c933fdb",
   "agentDirty": true,
   "promptSha256": {
     "single": "f7719765c38207a140e878eca57181e180cb953734ea9cd20592266c3dcd586e",

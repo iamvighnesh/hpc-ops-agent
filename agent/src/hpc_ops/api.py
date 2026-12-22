@@ -1,8 +1,14 @@
 """HTTP API for the web UI: the fleet view, the clusters, and answers as server-sent events.
 
-GET /api/health reports the version, the run settings, whether runs are recorded,
-the sweep interval, and the code and prompts the server runs (commit and SHA-256 of
-the single-agent and multi-agent prompts), for the Settings view.
+GET /api/health reports only that the API is up and its version. GET /api/settings
+reports the run settings, whether runs are recorded, the sweep interval, and the code
+and prompts the server runs (commit and SHA-256 of the single-agent and multi-agent
+prompts), for the Settings view.
+
+With auth on (see auth.py), every endpoint but /api/health and /api/auth/config needs
+an Entra access token in an Authorization: Bearer header: 401 without a valid one,
+403 when it lacks the access_as_user scope. GET /api/auth/config tells the web UI
+whether to sign in, and with which tenant, client id and scope.
 
 GET /api/fleet returns the latest read-only sweep: a card per cluster and the
 attention items (see sweep.py). GET /api/clusters lists the clusters the MCP server
@@ -38,12 +44,14 @@ from typing import Annotated, Any
 import anthropic
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi import Path as PathParam
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hpc_ops import __version__
 from hpc_ops.agent import SYSTEM_PROMPT
 from hpc_ops.anthropic_model import AnthropicModel
+from hpc_ops.auth import EntraConfig, InvalidToken, MissingScope, TokenVerifier, User
 from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
@@ -118,12 +126,16 @@ def create_app(
     *,
     model_factory: ModelFactory | None = None,
     sweep_interval: float | None = None,
+    auth: EntraConfig | None = None,
+    verifier: TokenVerifier | None = None,
 ) -> FastAPI:
     """Return the API app. Every request runs with the settings in config.
 
     model_factory makes the model for each run; tests pass one that returns a fake.
     sweep_interval is the seconds between fleet sweeps; None turns the sweep off.
     The sweep starts with the app's lifespan and stops with it.
+    auth turns on Entra sign-in; None leaves the API open, for local use.
+    verifier checks tokens; tests pass one with a local signing key.
     """
     settings = config.settings
     # The code is loaded once, so the commit and prompts cannot change while the app runs.
@@ -156,6 +168,33 @@ def create_app(
 
     app = FastAPI(title="hpc-ops", version=__version__, lifespan=lifespan)
 
+    if auth is not None and verifier is None:
+        verifier = TokenVerifier(auth)
+    bearer = HTTPBearer(auto_error=False)
+
+    def signed_in(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> User | None:
+        """Require a valid access token when auth is on; return its user, or None when off.
+
+        A plain def, so FastAPI runs it in a worker thread: fetching the tenant's
+        signing keys is a blocking HTTP call, made only when a new key id appears.
+        """
+        if verifier is None:
+            return None
+        challenge = {"WWW-Authenticate": "Bearer"}
+        if credentials is None:
+            raise HTTPException(401, "sign in required", headers=challenge)
+        try:
+            return verifier.verify(credentials.credentials)
+        except InvalidToken as err:
+            _log.info("rejected a token: %s", err)
+            raise HTTPException(401, "invalid or expired token", headers=challenge) from err
+        except MissingScope as err:
+            raise HTTPException(403, str(err)) from err
+
+    protected = [Depends(signed_in)]
+
     async def checked(request: AskRequest) -> AskRequest:
         """Reject a request that names a cluster the server does not serve.
 
@@ -170,11 +209,28 @@ def create_app(
         return request
 
     @app.get("/api/health")
-    def health() -> dict[str, Any]:
-        """Report that the API is up and which settings it runs with."""
+    def health() -> dict[str, str]:
+        """Report that the API is up. Open to anyone, so it says nothing else."""
+        return {"status": "ok", "version": __version__}
+
+    @app.get("/api/auth/config")
+    def auth_config() -> dict[str, Any]:
+        """Tell the web UI whether to sign in, and how. The ids are public by design."""
+        if auth is None:
+            return {"mode": "off"}
         return {
-            "status": "ok",
+            "mode": "entra",
+            "tenantId": auth.tenant_id,
+            "clientId": auth.spa_client_id,
+            "scope": auth.api_scope,
+        }
+
+    @app.get("/api/settings", dependencies=protected)
+    def settings_view() -> dict[str, Any]:
+        """Report the settings the API runs with, for the Settings view."""
+        return {
             "version": __version__,
+            "auth": "off" if auth is None else "entra",
             "model": settings.model,
             "effort": settings.effort,
             "promptCache": settings.prompt_cache,
@@ -189,7 +245,7 @@ def create_app(
             "promptSha256": {"single": single.prompt_sha256, "multi": multi.prompt_sha256},
         }
 
-    @app.get("/api/fleet")
+    @app.get("/api/fleet", dependencies=protected)
     def fleet(response: Response) -> dict[str, Any]:
         """Return the latest sweep: a card per cluster and the attention items.
 
@@ -210,7 +266,7 @@ def create_app(
             "lastError": sweeper.last_error,
         }
 
-    @app.get("/api/clusters")
+    @app.get("/api/clusters", dependencies=protected)
     async def clusters() -> dict[str, Any]:
         """List the clusters the server serves, as list_clusters reports them."""
         return {"clusters": await cache.get()}
@@ -220,7 +276,7 @@ def create_app(
             raise HTTPException(404, "run recording is off")
         return runs
 
-    @app.get("/api/runs")
+    @app.get("/api/runs", dependencies=protected)
     async def list_runs(
         q: Annotated[str, Query(max_length=200)] = "",
         limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 50,
@@ -229,7 +285,7 @@ def create_app(
         """List recorded runs newest first, one page at a time."""
         return run_file().page(q, limit, before)
 
-    @app.get("/api/runs/{run_id}")
+    @app.get("/api/runs/{run_id}", dependencies=protected)
     async def get_run(run_id: Annotated[str, PathParam(pattern=RUN_ID_PATTERN)]) -> dict[str, Any]:
         """Return one recorded run with its answer and tool calls."""
         run = run_file().get(run_id)
@@ -237,7 +293,7 @@ def create_app(
             raise HTTPException(404, "no run with that id")
         return run
 
-    @app.post("/api/ask", response_class=EventSourceResponse)
+    @app.post("/api/ask", response_class=EventSourceResponse, dependencies=protected)
     async def ask_endpoint(
         request: Annotated[AskRequest, Depends(checked)],
     ) -> AsyncIterator[ServerSentEvent]:

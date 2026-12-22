@@ -1,5 +1,6 @@
 // Types and fetchers for the hpc-ops HTTP API (agent/src/hpc_ops/api.py).
 
+import { apiFetch } from "./auth";
 import { readEvents } from "./sse";
 
 export type Health = "attention" | "warning" | "ok" | "unknown";
@@ -50,7 +51,7 @@ export interface ClusterInfo {
 }
 
 export async function fetchClusters(signal?: AbortSignal): Promise<ClusterInfo[]> {
-  const response = await fetch("/api/clusters", { signal, headers: { Accept: "application/json" } });
+  const response = await apiFetch("/api/clusters", { signal, headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error(`The API answered ${response.status}: ${await errorDetail(response)}`);
   return ((await response.json()) as { clusters: ClusterInfo[] }).clusters;
 }
@@ -66,7 +67,7 @@ export type FleetResult =
 export async function fetchFleet(signal?: AbortSignal): Promise<FleetResult> {
   let response: Response;
   try {
-    response = await fetch("/api/fleet", { signal, headers: { Accept: "application/json" } });
+    response = await apiFetch("/api/fleet", { signal, headers: { Accept: "application/json" } });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     return { kind: "error", message: "The HPCOps API is not reachable." };
@@ -150,7 +151,7 @@ const ASK_EVENTS = new Set(["run", "tool", "answer", "error"]);
 export async function* streamAsk(request: AskRequest, signal: AbortSignal): AsyncGenerator<AskEvent> {
   let response: Response;
   try {
-    response = await fetch("/api/ask", {
+    response = await apiFetch("/api/ask", {
       method: "POST",
       signal,
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
@@ -221,7 +222,7 @@ export async function fetchRuns(
   if (params.q?.trim()) query.set("q", params.q.trim());
   if (params.before) query.set("before", params.before);
   if (params.limit) query.set("limit", String(params.limit));
-  const response = await fetch(`/api/runs${query.size ? `?${query}` : ""}`, {
+  const response = await apiFetch(`/api/runs${query.size ? `?${query}` : ""}`, {
     signal,
     headers: { Accept: "application/json" },
   });
@@ -232,7 +233,7 @@ export async function fetchRuns(
 
 /** Returns null when the run file has no run with that id. */
 export async function fetchRun(runId: string, signal?: AbortSignal): Promise<RunDetail | null> {
-  const response = await fetch(`/api/runs/${encodeURIComponent(runId)}`, {
+  const response = await apiFetch(`/api/runs/${encodeURIComponent(runId)}`, {
     signal,
     headers: { Accept: "application/json" },
   });
@@ -252,11 +253,12 @@ export class RunsOffError extends Error {
   }
 }
 
-// GET /api/health: what the server runs with, for the Settings view.
+// GET /api/settings: what the server runs with, for the Settings view.
 
 export interface ServerInfo {
-  status: string;
   version: string;
+  // entra: every API call needs a Microsoft Entra ID access token.
+  auth: "off" | "entra";
   model: string;
   effort: string;
   promptCache: boolean;
@@ -274,7 +276,7 @@ export interface ServerInfo {
 }
 
 export async function fetchServerInfo(signal?: AbortSignal): Promise<ServerInfo> {
-  const response = await fetch("/api/health", { signal, headers: { Accept: "application/json" } });
+  const response = await apiFetch("/api/settings", { signal, headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error(`The API answered ${response.status}: ${await errorDetail(response)}`);
   return (await response.json()) as ServerInfo;
 }

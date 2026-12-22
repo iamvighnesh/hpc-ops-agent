@@ -1,6 +1,6 @@
 # HPCOps web UI
 
-A React and TypeScript app for the hpc-ops agent. Home shows the fleet (a card per cluster and the items the read-only sweep found, from `GET /api/fleet`) and an ask box. A question, or Investigate on an attention item, streams an answer from `POST /api/ask`: tool calls appear as they finish, then the answer renders as Markdown with tables, code blocks, charts and Mermaid diagrams. Chats lists every recorded run from `GET /api/runs`, with a search over questions and cluster names (⌘K or Ctrl+K). Opening one replays it read only from `GET /api/runs/{runId}`: the recorded answer, each tool call with its output, and the run details. Ask again runs the same question, mode and clusters as a new run on Home. Settings chooses single or multi-agent for new questions (kept in this browser) and shows what the server runs with, from `GET /api/health`, read only.
+A React and TypeScript app for the hpc-ops agent. Home shows the fleet (a card per cluster and the items the read-only sweep found, from `GET /api/fleet`) and an ask box. A question, or Investigate on an attention item, streams an answer from `POST /api/ask`: tool calls appear as they finish, then the answer renders as Markdown with tables, code blocks, charts and Mermaid diagrams. Chats lists every recorded run from `GET /api/runs`, with a search over questions and cluster names (⌘K or Ctrl+K). Opening one replays it read only from `GET /api/runs/{runId}`: the recorded answer, each tool call with its output, and the run details. Ask again runs the same question, mode and clusters as a new run on Home. Settings chooses single or multi-agent for new questions (kept in this browser) and shows what the server runs with, from `GET /api/settings`, read only. When the API runs with `--auth entra`, the app first asks to sign in with Microsoft, sends an access token with every API call, and shows the signed-in user in a header menu with Sign out ([setup](../docs/entra-id.md)).
 
 ## Run it
 
@@ -44,6 +44,9 @@ Tests run in Vitest with jsdom and Testing Library. `src/test/fleet.json` is a r
 
 | Path | What it holds |
 |---|---|
+| `src/auth.ts` | Sign-in: reads `GET /api/auth/config`, loads MSAL only when sign-in is on, and `apiFetch`, which adds the access token to every API call and goes back to Microsoft when it cannot be renewed silently |
+| `redirect.html`, `src/redirect.ts` | The page Microsoft returns to after sign-in; it hands the response to the app window (MSAL v5 redirect bridge) |
+| `vite.config.ts` | The dev proxy to the API, the two build entries, and the Content Security Policy added to built pages (scripts from this origin only; Entra ID for sign-in) |
 | `src/api.ts` | API types; `fetchFleet`, which maps 404 (sweep off) and 503 (first sweep running) to states; `streamAsk`, which posts a question and yields its events; `fetchRuns` and `fetchRun`, which map 404 with recording off to `RunsOffError` |
 | `src/sse.ts` | A server-sent events parser for `fetch()` bodies, since `EventSource` cannot POST |
 | `src/useAsk.ts` | One run at a time: running, answered, error or stopped |
@@ -52,7 +55,7 @@ Tests run in Vitest with jsdom and Testing Library. `src/test/fleet.json` is a r
 | `src/useFleet.ts` | Loads the fleet, retries after `Retry-After`, polls, and keeps the last good sweep if a poll fails |
 | `src/format.ts` | Greeting, fleet summary line and number formatting |
 | `src/route.ts`, `src/theme.ts` | Hash routes for Home, Chats (`#/chats/<runId>` opens one) and Settings; light and dark theme kept in `localStorage` |
-| `src/components/` | Header with the gliding nav pill, fleet cards, attention list, simulated-data banner, ask box, answer view, chats list, past chat, settings, Markdown, code block, chart and Mermaid renderers |
+| `src/components/` | Sign-in gate, header with the gliding nav pill and the account menu, fleet cards, attention list, simulated-data banner, ask box, answer view, chats list, past chat, settings, Markdown, code block, chart and Mermaid renderers |
 | `src/styles/` | Design tokens from the mocks and shared motion classes |
 
 Styling is plain CSS: tokens in `src/styles/tokens.css` and a CSS module per component. Motion respects `prefers-reduced-motion`.

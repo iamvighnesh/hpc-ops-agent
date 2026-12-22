@@ -8,6 +8,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
+from hpc_ops import __version__
 from hpc_ops.agent import SYSTEM_PROMPT
 from hpc_ops.api import create_app
 from hpc_ops.messages import AssistantMessage, ToolCall, ToolResultsMessage, Usage
@@ -52,12 +53,19 @@ def _events(response: httpx2.Response) -> list[tuple[str, Any]]:
     return events
 
 
-def test_health_reports_the_settings(tmp_path: Path) -> None:
+def test_health_says_only_that_the_api_is_up(tmp_path: Path) -> None:
     client = TestClient(create_app(_config(tmp_path / "unused", None)))
 
-    response = client.get("/api/health")
+    assert client.get("/api/health").json() == {"status": "ok", "version": __version__}
+
+
+def test_settings_reports_what_the_api_runs_with(tmp_path: Path) -> None:
+    client = TestClient(create_app(_config(tmp_path / "unused", None)))
+
+    response = client.get("/api/settings")
 
     assert response.status_code == 200
+    assert response.json()["auth"] == "off"
     assert response.json()["backend"] == "fake"
     assert response.json()["scenario"] == "default"
     assert response.json()["promptCache"] is True
