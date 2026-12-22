@@ -13,7 +13,12 @@ export interface Run {
   answer: Answer | null;
   error: string | null;
   // Set when the run was read back from the run file rather than streamed.
-  recorded?: { startedAt: string | null; durationSeconds: number | null; agentVersion: string | null };
+  recorded?: {
+    startedAt: string | null;
+    durationSeconds: number | null;
+    agentVersion: string | null;
+    askedBy: "you" | "other" | null;
+  };
 }
 
 export interface AskApi {

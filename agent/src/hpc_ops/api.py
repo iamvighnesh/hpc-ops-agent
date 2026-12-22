@@ -27,7 +27,9 @@ rejected with 422 before the stream starts.
 GET /api/runs lists recorded runs newest first (?q= filters by question or cluster,
 ?limit= and ?before=<runId> page through them), and GET /api/runs/{runId} returns
 one run with its answer and tool calls. Both read the run file (see runs.py) and
-answer 404 when recording is off.
+answer 404 when recording is off. With sign-in and recording on, each run records
+the asker's userId (see run_record.user_id), and a run read back says whether the
+signed-in user asked it (askedBy: "you" or "other"; null for runs without sign-in).
 
 The stream ends after answer or error. POST rather than GET keeps the question out
 of URLs and logs, and lets the browser send an Authorization header later, which
@@ -63,7 +65,7 @@ from hpc_ops.auth import (
 from hpc_ops.mcp_tools import ServerStartError, ToolOutput
 from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
-from hpc_ops.run_record import Mode, current_provenance
+from hpc_ops.run_record import Mode, current_provenance, user_id, user_key
 from hpc_ops.runs import MAX_LIMIT, RunFile
 from hpc_ops.service import AskConfig, ask, list_clusters
 from hpc_ops.subagents import MULTI_AGENT_PROMPTS
@@ -206,6 +208,15 @@ def create_app(
 
     protected = [Depends(signed_in)]
 
+    # Only with sign-in and recording both on is there a user to record.
+    key = None if verifier is None or config.record is None else user_key(config.record)
+
+    def asker(user: Annotated[User | None, Depends(signed_in)]) -> str | None:
+        """The signed-in user's userId, or None when sign-in or recording is off."""
+        if user is None or key is None:
+            return None
+        return user_id(key, user.issuer, user.subject)
+
     async def checked(request: AskRequest) -> AskRequest:
         """Reject a request that names a cluster the server does not serve.
 
@@ -303,9 +314,12 @@ def create_app(
         return run_file().page(q, limit, before)
 
     @app.get("/api/runs/{run_id}", dependencies=protected)
-    async def get_run(run_id: Annotated[str, PathParam(pattern=RUN_ID_PATTERN)]) -> dict[str, Any]:
-        """Return one recorded run with its answer and tool calls."""
-        run = run_file().get(run_id)
+    async def get_run(
+        run_id: Annotated[str, PathParam(pattern=RUN_ID_PATTERN)],
+        me: Annotated[str | None, Depends(asker)],
+    ) -> dict[str, Any]:
+        """Return one recorded run with its answer, tool calls and whether you asked it."""
+        run = run_file().get(run_id, viewer=me)
         if run is None:
             raise HTTPException(404, "no run with that id")
         return run
@@ -313,16 +327,17 @@ def create_app(
     @app.post("/api/ask", response_class=EventSourceResponse, dependencies=protected)
     async def ask_endpoint(
         request: Annotated[AskRequest, Depends(checked)],
+        me: Annotated[str | None, Depends(asker)],
     ) -> AsyncIterator[ServerSentEvent]:
         """Answer one question, streaming tool calls as they finish."""
-        async for event in _run_events(request, config, make_model):
+        async for event in _run_events(request, config, make_model, user=me):
             yield event
 
     return app
 
 
 async def _run_events(
-    request: AskRequest, config: AskConfig, make_model: ModelFactory
+    request: AskRequest, config: AskConfig, make_model: ModelFactory, user: str | None = None
 ) -> AsyncIterator[ServerSentEvent]:
     """Run the agent in a task and yield its events as they happen.
 
@@ -351,6 +366,7 @@ async def _run_events(
                 on_tool_call=on_tool_call,
                 run_id=run_id,
                 clusters=request.clusters,
+                user=user,
             )
             data = {
                 "runId": outcome.run_id,

@@ -58,6 +58,7 @@ async def ask(
     on_tool_call: SubAgentObserver | None = None,
     run_id: str | None = None,
     clusters: Sequence[str] | None = None,
+    user: str | None = None,
 ) -> AskOutcome:
     """Answer a question and append the run to the record file.
 
@@ -66,6 +67,8 @@ async def ask(
 
     clusters scopes the run: the server is started with -allow-clusters, so its
     tools and list_clusters see only those clusters. None means every cluster.
+
+    user is the asker's userId (run_record.user_id), recorded with the run.
     """
     run_id = run_id or str(uuid.uuid4())
     started_at = datetime.now(UTC)
@@ -117,6 +120,7 @@ async def ask(
             run_id=run_id,
             mode=mode,
             subagents=subagents,
+            user=user,
         )
         append_record(config.record, record)
     return AskOutcome(run_id=run_id, result=result, usage=usage, record=record)

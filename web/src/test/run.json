@@ -10,6 +10,7 @@
   "model": "claude-opus-5-5",
   "agentVersion": "0.12.0",
   "toolCalls": 1,
+  "askedBy": "you",
   "answer": "## Free GPUs on train-uksouth\n\n| Pool | Free on ready nodes |\n| --- | --- |\n| gpu-ondemand | 8 |\n| gpu-spot | 0 |\n\nThe 8 free spot GPUs sit on the NotReady node gpu-spot-6.",
   "turns": 2,
   "durationSeconds": 0.035,

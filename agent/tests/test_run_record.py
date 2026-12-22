@@ -22,6 +22,8 @@ from hpc_ops.run_record import (
     append_record,
     build_record,
     current_provenance,
+    user_id,
+    user_key,
 )
 from hpc_ops.subagents import SubAgentRun
 
@@ -73,6 +75,7 @@ def test_record_has_settings_outcome_usage_and_conversation() -> None:
     assert record["agentCommit"] == "abc1234"
     assert record["agentDirty"] is False
     assert record["promptSha256"] == "0" * 64
+    assert record["userId"] is None
     assert record["settings"] == {
         "model": "claude-opus-5-5",
         "effort": "high",
@@ -241,3 +244,45 @@ def test_kube_run_records_backend_and_cluster_name_without_a_scenario() -> None:
         "clusters": None,
         "maxTurns": 10,
     }
+
+
+def test_user_key_is_made_once_beside_the_run_file_and_kept_private(tmp_path: Path) -> None:
+    record = tmp_path / "runs" / "runs.jsonl"
+    key = user_key(record)
+    path = tmp_path / "runs" / ".user-key"
+
+    assert len(key) == 32
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert user_key(record) == key
+
+
+def test_a_damaged_user_key_is_refused(tmp_path: Path) -> None:
+    (tmp_path / ".user-key").write_bytes(b"short")
+    with pytest.raises(ValueError, match="delete it"):
+        user_key(tmp_path / "runs.jsonl")
+
+
+def test_user_id_is_stable_per_person_and_reveals_nothing() -> None:
+    key = bytes(32)
+    ada = user_id(key, "https://idp.example", "ada-subject")
+
+    assert len(ada) == 32 and int(ada, 16) >= 0
+    assert user_id(key, "https://idp.example", "ada-subject") == ada
+    assert "ada" not in ada
+    assert user_id(key, "https://idp.example", "grace-subject") != ada
+    # The same subject from another issuer is another person.
+    assert user_id(key, "https://other.example", "ada-subject") != ada
+    assert user_id(bytes([1]) * 32, "https://idp.example", "ada-subject") != ada
+
+
+def test_record_names_the_asker_by_user_id() -> None:
+    record = build_record(
+        "Why?",
+        RESULT,
+        SETTINGS,
+        provenance=PROVENANCE,
+        started_at=STARTED,
+        duration_seconds=1,
+        user="0123456789abcdef0123456789abcdef",
+    )
+    assert record["userId"] == "0123456789abcdef0123456789abcdef"

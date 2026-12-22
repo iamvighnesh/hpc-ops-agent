@@ -9,6 +9,13 @@ import { CopyButton } from "./CopyButton";
 import { Markdown } from "./Markdown";
 
 const TABS = ["Answer", "Tool calls", "Run details"] as const;
+
+// Run records name the asker only by an opaque id, so the view can say no more than this.
+const ASKED_BY = {
+  you: "You",
+  other: "Another signed-in user",
+  none: "Not recorded (sign-in off, or an older run)",
+} as const;
 type Tab = (typeof TABS)[number];
 
 export function AskView({
@@ -200,6 +207,8 @@ export function AnswerPanel({ run, theme }: { run: Run; theme: Theme }) {
                 <dd>{run.recorded.durationSeconds === null ? "unknown" : `${run.recorded.durationSeconds.toFixed(1)} s`}</dd>
                 <dt>Agent version</dt>
                 <dd className="mono">{run.recorded.agentVersion ?? "unknown"}</dd>
+                <dt>Asked by</dt>
+                <dd>{ASKED_BY[run.recorded.askedBy ?? "none"]}</dd>
               </>
             ) : (
               <>
