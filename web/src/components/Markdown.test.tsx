@@ -85,8 +85,28 @@ describe("Markdown", () => {
     expect(within(figure).queryByRole("list", { name: "Series" })).toBeNull();
 
     await user.click(within(figure).getByRole("tab", { name: "Table" }));
-    expect(within(figure).getByRole("columnheader", { name: "idle (GPUs)" })).toBeInTheDocument();
+    expect(within(figure).getByRole("columnheader", { name: "Idle (GPUs)" })).toBeInTheDocument();
     expect(within(figure).getByRole("cell", { name: "7.04" })).toBeInTheDocument();
+  });
+
+  it("names chart keys in plain words, without repeating the unit", async () => {
+    const user = userEvent.setup();
+    const chart = {
+      type: "bar",
+      title: "GPUs by pool",
+      unit: "GPUs",
+      x: "nodePool",
+      series: ["allocatedGpus", "freeOnReadyNodes"],
+      rows: [{ nodePool: "gpu-spot", allocatedGpus: 40, freeOnReadyNodes: 0 }],
+    };
+    render(<Markdown theme="light" text={"```chart\n" + JSON.stringify(chart) + "\n```"} />);
+
+    const figure = await screen.findByRole("figure", { name: "GPUs by pool" });
+    expect(within(figure).getByRole("list", { name: "Series" })).toHaveTextContent("Allocated GPUsFree on ready nodes");
+    await user.click(within(figure).getByRole("tab", { name: "Table" }));
+    expect(within(figure).getByRole("columnheader", { name: "Node pool" })).toBeInTheDocument();
+    expect(within(figure).getByRole("columnheader", { name: "Allocated GPUs" })).toBeInTheDocument();
+    expect(within(figure).getByRole("columnheader", { name: "Free on ready nodes (GPUs)" })).toBeInTheDocument();
   });
 
   it("lists a row's series, with a total for a stack, in the tooltip", async () => {
@@ -99,14 +119,14 @@ describe("Markdown", () => {
       rows: [{ pool: "gpu-spot", allocated: 40, free: 8 }],
     };
     render(<Markdown theme="light" text={"```chart\n" + JSON.stringify(chart) + "\n```"} />);
-    expect(await screen.findByRole("list", { name: "Series" })).toHaveTextContent("allocatedfree");
+    expect(await screen.findByRole("list", { name: "Series" })).toHaveTextContent("AllocatedFree");
 
     const parsed = parseChart(JSON.stringify(chart));
     if (!parsed.ok) throw new Error(parsed.reason);
     render(<ChartTip spec={parsed.spec} label="gpu-spot" />);
     const tip = screen.getByRole("tooltip");
     expect(tip).toHaveTextContent("gpu-spot");
-    expect(tip).toHaveTextContent("allocated40 GPUs");
+    expect(tip).toHaveTextContent("Allocated40 GPUs");
     expect(tip).toHaveTextContent("Total48 GPUs");
   });
 

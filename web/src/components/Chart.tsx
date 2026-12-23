@@ -44,17 +44,17 @@ export function Chart({ code }: { code: string }) {
           ))}
         </span>
       </figcaption>
-      {spec.series.length > 1 && <Legend series={spec.series} />}
+      {spec.series.length > 1 && <Legend names={spec.names} />}
       {view === "chart" ? <Plot spec={spec} /> : <DataTable spec={spec} />}
     </figure>
   );
 }
 
-function Legend({ series }: { series: string[] }) {
+function Legend({ names }: { names: string[] }) {
   return (
     <ul className={styles.legend} aria-label="Series">
-      {series.map((name, i) => (
-        <li key={name}>
+      {names.map((name, i) => (
+        <li key={i}>
           <span className={styles.swatch} style={{ background: color(i) }} aria-hidden="true" />
           {name}
         </li>
@@ -96,7 +96,7 @@ function Plot({ spec }: { spec: ChartSpec }) {
               <Line
                 key={name}
                 dataKey={key(i)}
-                name={name}
+                name={spec.names[i]}
                 type="linear"
                 stroke={color(i)}
                 strokeWidth={2}
@@ -113,7 +113,7 @@ function Plot({ spec }: { spec: ChartSpec }) {
               <Bar
                 key={name}
                 dataKey={key(i)}
-                name={name}
+                name={spec.names[i]}
                 fill={color(i)}
                 stackId={spec.type === "stacked" ? "stack" : undefined}
                 // Round only the data end: every bar alone, or the top segment of a stack.
@@ -142,7 +142,7 @@ export function ChartTip({ spec, label }: { spec: ChartSpec; label: string }) {
       {spec.series.map((name, i) => (
         <span key={name} className={styles.tiprow}>
           {spec.series.length > 1 && <span className={styles.swatch} style={{ background: color(i) }} aria-hidden="true" />}
-          <span>{name}</span>
+          <span>{spec.names[i]}</span>
           <span className={styles.num}>{formatValue(data.values[i]!, spec.unit)}</span>
         </span>
       ))}
@@ -162,10 +162,10 @@ function DataTable({ spec }: { spec: ChartSpec }) {
       <table>
         <thead>
           <tr>
-            <th>{spec.x}</th>
-            {spec.series.map((name) => (
-              <th key={name} className={styles.numcell}>
-                {spec.unit ? `${name} (${spec.unit})` : name}
+            <th>{spec.xName}</th>
+            {spec.names.map((name, i) => (
+              <th key={spec.series[i]} className={styles.numcell}>
+                {spec.unit && !name.toLowerCase().includes(spec.unit.toLowerCase()) ? `${name} (${spec.unit})` : name}
               </th>
             ))}
           </tr>
