@@ -42,17 +42,16 @@ An open app would let anyone who can reach it ask about the clusters and read ev
 
 ## Install on a real cluster
 
-No image is published yet, so the first step is to build one and push it to a registry the cluster can pull from. `docker build --platform linux/amd64,linux/arm64` builds for both architectures.
+Every release has one version number for the app, the image and the chart. Both are in GitHub's container registry, and the image is built for amd64 and arm64:
 
-```bash
-TAG="$(git rev-parse --short HEAD)"
-docker build --platform linux/amd64 --build-arg GIT_COMMIT="$TAG" -t REGISTRY/hpc-ops-agent:"$TAG" .
-docker push REGISTRY/hpc-ops-agent:"$TAG"
-```
+| Artifact | Address |
+| --- | --- |
+| Image | `ghcr.io/iamvighnesh/hpc-ops-agent:VERSION` |
+| Chart | `oci://ghcr.io/iamvighnesh/charts/hpc-ops-agent`, with `--version VERSION` |
 
-`GIT_COMMIT` ends up in every run record as `agentCommit`, because an image has no git checkout to ask.
+The chart installs the image of its own version by default. There is no `latest` tag, so an install always names what it runs. [Building an image](#building-an-image) covers a commit that has no release, or a private registry.
 
-Secrets come next. The chart takes only the names of existing Secrets, never a key or password as a value, because Helm stores values in the cluster. A cloud secret store works too, through any operator that syncs it into Kubernetes Secrets.
+Secrets come first. The chart takes only the names of existing Secrets, never a key or password as a value, because Helm stores values in the cluster. A cloud secret store works too, through any operator that syncs it into Kubernetes Secrets.
 
 ```bash
 kubectl create namespace hpc-ops
@@ -67,9 +66,6 @@ The files passed to `--from-file` must hold the bare value with no trailing newl
 A values file ties them together. This one shows Microsoft Entra ID; [sign-in.md](sign-in.md) has the settings for other providers.
 
 ```yaml
-image:
-  repository: REGISTRY/hpc-ops-agent
-  tag: "COMMIT"
 replicas: 2
 model:
   apiKeySecret:
@@ -102,10 +98,37 @@ ingress:
 ```
 
 ```bash
-helm upgrade --install hpc-ops-agent deploy/chart -n hpc-ops -f values.yaml
+helm upgrade --install hpc-ops-agent oci://ghcr.io/iamvighnesh/charts/hpc-ops-agent \
+  --version VERSION -n hpc-ops -f values.yaml
 ```
 
 The identity provider must list `https://hpcops.example.com/redirect.html` and `https://hpcops.example.com` as redirect URIs. Every setting is described in [values.yaml](../deploy/chart/values.yaml), and the chart rejects misspelled ones.
+
+## Building an image
+
+```bash
+TAG="$(git rev-parse --short HEAD)"
+docker build --platform linux/amd64 --build-arg GIT_COMMIT="$TAG" -t REGISTRY/hpc-ops-agent:"$TAG" .
+docker push REGISTRY/hpc-ops-agent:"$TAG"
+helm upgrade --install hpc-ops-agent deploy/chart -n hpc-ops -f values.yaml \
+  --set image.repository=REGISTRY/hpc-ops-agent --set-string image.tag="$TAG"
+```
+
+`GIT_COMMIT` ends up in every run record as `agentCommit`, because an image has no git checkout to ask.
+
+## Publishing a release
+
+1. A pull request sets the new version in `agent/pyproject.toml`, `agent/uv.lock` and both lines of `deploy/chart/Chart.yaml`. CI fails when the chart and the agent disagree.
+2. After the merge, a tag on `main` starts the `release` workflow:
+
+   ```bash
+   git tag v0.14.0
+   git push origin v0.14.0
+   ```
+
+3. The workflow runs the kind install test for the tagged commit, starts the image on each architecture, then publishes the image and, last, the chart. It stops when the tag does not match the chart's version, is not on `main`, or was published before. A run that failed halfway can be started again.
+
+GitHub creates each new package as private. After the first release, both packages need **Change visibility** once, under **Package settings**, before anyone else can pull them. A public package cannot be made private again.
 
 ## What the pod may do
 
@@ -149,13 +172,14 @@ A replaced pod gets `terminationGracePeriodSeconds` (120 by default) to finish r
 ## Known gaps
 
 - Cost, GPU utilisation and spot eviction history are not available from real clusters yet. The fleet view lists them as not covered, and answers that need them say so.
-- No image or chart is published. Both are built from a checkout.
+- The published image and chart are not signed.
 - An Ingress controller may cut a long answer short. The API sends a keep-alive comment while a question runs and asks nginx not to buffer, but a controller with a hard limit on request time needs that limit raised.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 | --- | --- |
+| `helm` or the pod gets "denied" or "unauthorized" from `ghcr.io` | The package is still private, or the version does not exist |
 | `helm install` stops with a message about `auth`, `database` or `userKeySecret` | The settings would not work together; the message says what is missing |
 | Pod log: "cannot read ... openid-configuration" | Wrong `auth.issuer`, or no outbound HTTPS to the identity provider |
 | Pod log: "cannot reach PostgreSQL database" | Wrong host, password or CA, or a network rule in between |

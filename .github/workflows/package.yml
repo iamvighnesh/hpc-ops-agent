@@ -20,12 +20,14 @@ on:
       - "Dockerfile"
       - ".dockerignore"
       - ".github/workflows/package.yml"
+  workflow_call: # release.yml runs the same checks for a version tag
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A called workflow sees its caller's name, so package- keeps it out of release's group.
+  group: package-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

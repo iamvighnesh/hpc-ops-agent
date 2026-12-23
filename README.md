@@ -128,7 +128,9 @@ The sweep skips those three tools on these clusters, so their cards list them as
 
 ## Deployment
 
-One container image holds the API, the built web UI and the MCP server, and [deploy/chart](deploy/chart) installs it with Helm. The pod reads its own cluster through a service account that can only list nodes, pods and Kueue objects. With sign-in off, the app listens only inside its pod and `kubectl port-forward` is the way in; a Service and an Ingress need OpenID Connect sign-in. [docs/deployment.md](docs/deployment.md) covers building the image, the settings and what to check before a real cluster.
+One container image holds the API, the built web UI and the MCP server, and [deploy/chart](deploy/chart) installs it with Helm. The pod reads its own cluster through a service account that can only list nodes, pods and Kueue objects. With sign-in off, the app listens only inside its pod and `kubectl port-forward` is the way in; a Service and an Ingress need OpenID Connect sign-in. [docs/deployment.md](docs/deployment.md) covers the settings, building an image and publishing a release.
+
+A version tag publishes both to GitHub's container registry, for amd64 and arm64.
 
 ## Design principles
 

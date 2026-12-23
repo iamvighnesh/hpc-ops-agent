@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Lint the Helm chart, render it with sign-in off and with everything on, and check that
-# it refuses settings that would install but not work. Needs only helm.
+# Check that the chart and the agent have one version, lint the Helm chart, render it with
+# sign-in off and with everything on, and check that it refuses settings that would install
+# but not work. Needs only helm.
 set -euo pipefail
 
 CHART="$(cd "$(dirname "$0")" && pwd)/chart"
+AGENT="$CHART/../../agent/pyproject.toml"
 SIGN_IN="auth.issuer=https://idp.example.com,auth.clientId=web,auth.audience=api"
 DATABASE="postgresql://hpcops@db.example.com:5432/hpcops?sslmode=verify-full"
 
@@ -20,6 +22,15 @@ refuses() {
   grep -qF -- "$message" <<<"$output" || { echo "FAIL expected '$message', got: $output" >&2; exit 1; }
   echo "ok   refuses: $message"
 }
+
+chart_version="$(awk '$1 == "version:" {print $2}' "$CHART/Chart.yaml")"
+app_version="$(awk '$1 == "appVersion:" {gsub(/"/, "", $2); print $2}' "$CHART/Chart.yaml")"
+agent_version="$(awk -F'"' '/^version = / {print $2; exit}' "$AGENT")"
+if [ "$chart_version" != "$agent_version" ] || [ "$app_version" != "$agent_version" ]; then
+  echo "FAIL agent $agent_version, chart $chart_version and appVersion $app_version must match" >&2
+  exit 1
+fi
+echo "ok   one version: $agent_version"
 
 helm lint --strict "$CHART"
 
