@@ -128,7 +128,11 @@ class PostgresRunStore:
         return added, present
 
     async def page(
-        self, query: str = "", limit: int = 50, before: str | None = None
+        self,
+        query: str = "",
+        limit: int = 50,
+        before: str | None = None,
+        user: str | None = None,
     ) -> dict[str, Any]:
         # Same match as the JSONL store: the question or a cluster name contains the text.
         pattern = "%" + _escape_like(query.strip()) + "%"
@@ -147,13 +151,14 @@ class PostgresRunStore:
             cursor = await conn.execute(
                 "SELECT record FROM runs"
                 " WHERE (%(below)s::bigint IS NULL OR seq < %(below)s)"
+                " AND (%(user)s::text IS NULL OR user_id = %(user)s)"
                 " AND (question ILIKE %(pattern)s OR EXISTS ("
                 "  SELECT 1 FROM jsonb_array_elements_text("
                 "   CASE jsonb_typeof(record->'settings'->'clusters')"
                 "    WHEN 'array' THEN record->'settings'->'clusters' ELSE '[]'::jsonb END) c"
                 "  WHERE c ILIKE %(pattern)s))"
                 " ORDER BY seq DESC LIMIT %(limit)s",
-                {"below": below, "pattern": pattern, "limit": limit + 1},
+                {"below": below, "user": user, "pattern": pattern, "limit": limit + 1},
             )
             rows = await cursor.fetchall()
         chosen = [row[0] for row in rows[:limit]]
@@ -162,6 +167,16 @@ class PostgresRunStore:
             "runs": [summary(r) for r in chosen],
             "next": chosen[-1]["runId"] if more and chosen else None,
         }
+
+    async def erase(self, user: str, *, dry_run: bool = False) -> int:
+        async with self._pool.connection() as conn, conn.transaction():
+            if dry_run:
+                row = await (
+                    await conn.execute("SELECT count(*) FROM runs WHERE user_id = %s", (user,))
+                ).fetchone()
+                return 0 if row is None else int(row[0])
+            cursor = await conn.execute("DELETE FROM runs WHERE user_id = %s", (user,))
+            return cursor.rowcount
 
     async def get(self, run_id: str, viewer: str | None = None) -> dict[str, Any] | None:
         if not _is_uuid(run_id):  # the column is uuid, so any other text cannot match

@@ -121,7 +121,17 @@ export interface RunStarted {
   clusters: string[] | null;
 }
 
+// Sent as each tool call begins; its tool event carries the same id when it ends.
+export interface ToolStart {
+  id: string;
+  agent: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
 export interface ToolEvent {
+  // Set on streamed events (the same id as the call's tool_start); recorded runs have none.
+  id?: string;
   agent: string;
   name: string;
   arguments: Record<string, unknown>;
@@ -141,11 +151,12 @@ export interface Answer {
 
 export type AskEvent =
   | { type: "run"; data: RunStarted }
+  | { type: "tool_start"; data: ToolStart }
   | { type: "tool"; data: ToolEvent }
   | { type: "answer"; data: Answer }
   | { type: "error"; data: { message: string } };
 
-const ASK_EVENTS = new Set(["run", "tool", "answer", "error"]);
+const ASK_EVENTS = new Set(["run", "tool_start", "tool", "answer", "error"]);
 
 /** Starts a run and yields its events. Errors before the stream become an error event. */
 export async function* streamAsk(request: AskRequest, signal: AbortSignal): AsyncGenerator<AskEvent> {
@@ -217,11 +228,12 @@ export interface RunDetail extends RunSummary {
 }
 
 export async function fetchRuns(
-  params: { q?: string; before?: string | null; limit?: number },
+  params: { q?: string; before?: string | null; limit?: number; mine?: boolean },
   signal?: AbortSignal,
 ): Promise<RunPage> {
   const query = new URLSearchParams();
   if (params.q?.trim()) query.set("q", params.q.trim());
+  if (params.mine) query.set("mine", "true");
   if (params.before) query.set("before", params.before);
   if (params.limit) query.set("limit", String(params.limit));
   const response = await apiFetch(`/api/runs${query.size ? `?${query}` : ""}`, {
@@ -246,6 +258,22 @@ export async function fetchRun(runId: string, signal?: AbortSignal): Promise<Run
   }
   if (!response.ok) throw new Error(`The API answered ${response.status}: ${await errorDetail(response)}`);
   return (await response.json()) as RunDetail;
+}
+
+/**
+ * DELETE /api/runs/mine: erases every run the signed-in user asked. With dryRun it only
+ * counts them (matching); otherwise it deletes them (erased).
+ */
+export async function eraseMyRuns(dryRun: boolean, signal?: AbortSignal): Promise<{ erased: number; matching: number }> {
+  const query = dryRun ? "dryRun=true" : "confirm=erase";
+  const response = await apiFetch(`/api/runs/mine?${query}`, {
+    method: "DELETE",
+    signal,
+    headers: { Accept: "application/json" },
+  });
+  if (response.status === 404) throw new RunsOffError();
+  if (!response.ok) throw new Error(`The API answered ${response.status}: ${await errorDetail(response)}`);
+  return (await response.json()) as { erased: number; matching: number };
 }
 
 /** The API was started with --no-record, so there are no runs to list. */

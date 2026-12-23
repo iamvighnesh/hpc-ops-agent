@@ -17,7 +17,8 @@ serves, as list_clusters reports them. POST /api/ask takes
 {"question": ..., "mode": "single" | "multi", "clusters": [...]} and streams:
 
 - run: the run id and the settings, sent first
-- tool: one event per finished tool call, with the agent that made it
+- tool_start: one event as each tool call begins, with its id and the agent making it
+- tool: one event per finished tool call, with the same id and agent
 - answer: the final Markdown answer, how the run ended and its token usage
 - error: the run failed; the message says why
 
@@ -25,7 +26,9 @@ clusters is optional and scopes the run to those clusters; an unknown name is
 rejected with 422 before the stream starts.
 
 GET /api/runs lists recorded runs newest first (?q= filters by question or cluster,
-?limit= and ?before=<runId> page through them), and GET /api/runs/{runId} returns
+?limit= and ?before=<runId> page through them, ?mine=true keeps the signed-in
+user's own), and DELETE /api/runs/mine?confirm=erase deletes every run the
+signed-in user asked (?dryRun=true only counts them). GET /api/runs/{runId} returns
 one run with its answer and tool calls. Both read the run store (see runs.py) and
 answer 404 when recording is off. With sign-in and recording on, each run records
 the asker's userId (see run_record.user_id), and a run read back says whether the
@@ -82,6 +85,7 @@ type ClusterName = Annotated[
     str, Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", max_length=63)
 ]
 
+ERASE_CONFIRMATION = "erase"
 _log = logging.getLogger(__name__)
 
 type ModelFactory = Callable[[], ModelClient]
@@ -313,12 +317,36 @@ def create_app(
 
     @app.get("/api/runs", dependencies=protected)
     async def list_runs(
+        me: Annotated[str | None, Depends(asker)],
         q: Annotated[str, Query(max_length=200)] = "",
         limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 50,
         before: Annotated[str | None, Query(pattern=RUN_ID_PATTERN)] = None,
+        mine: bool = False,
     ) -> dict[str, Any]:
-        """List recorded runs newest first, one page at a time."""
-        return await run_store().page(q, limit, before)
+        """List recorded runs newest first, one page at a time; mine keeps your own."""
+        if not mine:
+            return await run_store().page(q, limit, before)
+        if me is None:
+            raise HTTPException(400, "mine needs sign-in, so runs record who asked them")
+        return await run_store().page(q, limit, before, user=me)
+
+    @app.delete("/api/runs/mine", dependencies=protected)
+    async def erase_my_runs(
+        me: Annotated[str | None, Depends(asker)],
+        confirm: Annotated[str, Query()] = "",
+        dry_run: Annotated[bool, Query(alias="dryRun")] = False,
+    ) -> dict[str, Any]:
+        """Delete every run you asked. Needs ?confirm=erase; ?dryRun=true only counts."""
+        if me is None:
+            raise HTTPException(400, "erasing needs sign-in, so runs record who asked them")
+        store = run_store()
+        if dry_run:
+            return {"erased": 0, "matching": await store.erase(me, dry_run=True)}
+        if confirm != ERASE_CONFIRMATION:
+            raise HTTPException(400, f"add ?confirm={ERASE_CONFIRMATION} to erase your runs")
+        erased = await store.erase(me)
+        _log.info("erased %d runs for one signed-in user", erased)
+        return {"erased": erased, "matching": 0}
 
     @app.get("/api/runs/{run_id}", dependencies=protected)
     async def get_run(
@@ -354,8 +382,13 @@ async def _run_events(
     queue: asyncio.Queue[ServerSentEvent | None] = asyncio.Queue()
     run_id = str(uuid.uuid4())
 
+    def on_tool_start(agent: str, call: ToolCall) -> None:
+        data = {"id": call.id, "agent": agent, "name": call.name, "arguments": call.arguments}
+        queue.put_nowait(ServerSentEvent(event="tool_start", data=data))
+
     def on_tool_call(agent: str, call: ToolCall, output: ToolOutput) -> None:
         data = {
+            "id": call.id,
             "agent": agent,
             "name": call.name,
             "arguments": call.arguments,
@@ -374,6 +407,7 @@ async def _run_events(
                 run_id=run_id,
                 clusters=request.clusters,
                 user=user,
+                on_tool_start=on_tool_start,
             )
             data = {
                 "runId": outcome.run_id,

@@ -110,6 +110,39 @@ describe("ask flow", () => {
     localStorage.removeItem("hpcops-mode");
   });
 
+  it("says which tool is running while it runs, then ticks it off", async () => {
+    const user = userEvent.setup();
+    let send: (chunk: string) => void = () => {};
+    stubApi((init) => {
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          send = (chunk) => controller.enqueue(encoder.encode(chunk));
+          init.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+        },
+      });
+      return new Response(body, { status: 200 });
+    });
+    render(<App />);
+    await screen.findByRole("region", { name: "Clusters" });
+    await user.type(screen.getByRole("textbox", { name: "Question" }), "Why?{Enter}");
+    const working = await screen.findByRole("region", { name: "Working" });
+    send(sse("run", RUN));
+    expect(await within(working).findByText("Thinking…")).toBeInTheDocument();
+
+    send(sse("tool_start", { id: "call_1", agent: "hpc-ops", name: "get_job_queue", arguments: { cluster: "train-uksouth" } }));
+    const status = await within(working).findByText(/Checking the job queue on/);
+    expect(status).toHaveTextContent("Checking the job queue on train-uksouth…");
+    expect(within(working).getByText("0 tool calls finished, 1 running")).toBeInTheDocument();
+    expect(within(working).getByRole("img", { name: "running" })).toBeInTheDocument();
+
+    send(sse("tool", { ...TOOL, id: "call_1" }));
+    expect(await within(working).findByText("1 tool call finished")).toBeInTheDocument();
+    expect(within(working).getByText("Thinking…")).toBeInTheDocument();
+    expect(within(working).queryByRole("img", { name: "running" })).not.toBeInTheDocument();
+    expect(within(working).getByRole("img", { name: "finished" })).toBeInTheDocument();
+  });
+
   it("stops a running question and offers a retry", async () => {
     const user = userEvent.setup();
     const fetch = stubApi((init) => openStream(init, [sse("run", RUN), sse("tool", TOOL)]));

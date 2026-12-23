@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Answer, type AskRequest, type RunStarted, type ToolEvent, streamAsk } from "./api";
+import { type Answer, type AskRequest, type RunStarted, type ToolEvent, type ToolStart, streamAsk } from "./api";
 
 export type Phase = "running" | "answered" | "error" | "stopped";
 
@@ -10,6 +10,8 @@ export interface Run {
   started: RunStarted | null;
   // In the order they finished; calls in one model turn run concurrently.
   tools: ToolEvent[];
+  // Calls that have begun and not finished yet, in the order they began.
+  running: ToolStart[];
   answer: Answer | null;
   error: string | null;
   // Set when the run was read back from the run file rather than streamed.
@@ -43,7 +45,7 @@ export function useAsk(): AskApi {
       cancel();
       const current = new AbortController();
       controller.current = current;
-      setRun({ phase: "running", request, started: null, tools: [], answer: null, error: null });
+      setRun({ phase: "running", request, started: null, tools: [], running: [], answer: null, error: null });
       const update = (change: (run: Run) => Run) =>
         setRun((previous) => (previous && controller.current === current ? change(previous) : previous));
 
@@ -54,14 +56,17 @@ export function useAsk(): AskApi {
               case "run":
                 update((r) => ({ ...r, started: event.data }));
                 break;
+              case "tool_start":
+                update((r) => ({ ...r, running: [...r.running, event.data] }));
+                break;
               case "tool":
-                update((r) => ({ ...r, tools: [...r.tools, event.data] }));
+                update((r) => ({ ...r, tools: [...r.tools, event.data], running: finish(r.running, event.data) }));
                 break;
               case "answer":
-                update((r) => ({ ...r, phase: "answered", answer: event.data }));
+                update((r) => ({ ...r, phase: "answered", answer: event.data, running: [] }));
                 break;
               case "error":
-                update((r) => ({ ...r, phase: "error", error: event.data.message }));
+                update((r) => ({ ...r, phase: "error", error: event.data.message, running: [] }));
                 break;
             }
           }
@@ -79,7 +84,7 @@ export function useAsk(): AskApi {
 
   const stop = useCallback(() => {
     // Closing the stream makes the API cancel the run and stop its MCP server.
-    setRun((r) => (r && r.phase === "running" ? { ...r, phase: "stopped" } : r));
+    setRun((r) => (r && r.phase === "running" ? { ...r, phase: "stopped", running: [] } : r));
     cancel();
   }, [cancel]);
 
@@ -91,4 +96,12 @@ export function useAsk(): AskApi {
   useEffect(() => cancel, [cancel]);
 
   return { run, ask, stop, reset };
+}
+
+/** Drops the finished call from the running list: by id, or the first with its agent and name. */
+export function finish(running: ToolStart[], done: ToolEvent): ToolStart[] {
+  const i = done.id
+    ? running.findIndex((t) => t.id === done.id)
+    : running.findIndex((t) => t.agent === done.agent && t.name === done.name);
+  return i === -1 ? running : [...running.slice(0, i), ...running.slice(i + 1)];
 }

@@ -484,3 +484,46 @@ def test_with_auth_on_runs_record_who_asked_without_their_ids(
     assert mine["askedBy"] == "you"
     assert "userId" not in mine
     assert client.get(f"/api/runs/{run_id}", headers=grace).json()["askedBy"] == "other"
+
+
+def test_signed_in_users_list_and_erase_only_their_own_runs(
+    server_binary: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "runs" / "runs.jsonl"
+    config = AskConfig(
+        server=str(server_binary),
+        server_args=("-backend", "fake", "-scenario", "default"),
+        settings=RunSettings(model="fake", effort="high", max_turns=10),
+        store=JsonlRunStore(record),
+        user_key_file=tmp_path / "runs" / ".user-key",
+    )
+    replies = [AssistantMessage("Out of scope.", usage=Usage(10, 5)) for _ in range(3)]
+    app = create_app(
+        config, auth=ENTRA, verifier=VERIFIER, model_factory=lambda: FakeModel([replies.pop()])
+    )
+    client = TestClient(app)
+    ada = {"Authorization": f"Bearer {token()}"}
+    grace = {"Authorization": f"Bearer {token(oid='55555555-5555-5555-5555-555555555555')}"}
+    for question, who in (("ada 1", ada), ("grace 1", grace), ("ada 2", ada)):
+        client.post("/api/ask", json={"question": question}, headers=who)
+
+    def questions(path: str, who: dict[str, str]) -> list[str]:
+        return [r["question"] for r in client.get(path, headers=who).json()["runs"]]
+
+    assert questions("/api/runs", ada) == ["ada 2", "grace 1", "ada 1"]
+    assert questions("/api/runs?mine=true", ada) == ["ada 2", "ada 1"]
+    assert questions("/api/runs?mine=true&q=1", grace) == ["grace 1"]
+
+    counted = client.delete("/api/runs/mine?dryRun=true", headers=ada)
+    assert counted.json() == {"erased": 0, "matching": 2}
+    unconfirmed = client.delete("/api/runs/mine", headers=ada)
+    assert unconfirmed.status_code == 400
+    assert "confirm=erase" in unconfirmed.json()["detail"]
+    assert questions("/api/runs", ada) == ["ada 2", "grace 1", "ada 1"]
+
+    assert client.delete("/api/runs/mine?confirm=erase", headers=ada).json() == {
+        "erased": 2,
+        "matching": 0,
+    }
+    assert questions("/api/runs", grace) == ["grace 1"]
+    assert questions("/api/runs?mine=true", ada) == []

@@ -77,4 +77,4 @@ Two constraints shape the choice:
 2. PostgreSQL backend, migrations, `HPC_OPS_DATABASE_URL`, shared backend tests, a PostgreSQL service in CI.
 3. `hpc-ops runs export`, and a one-off import of an existing `runs.jsonl`.
 4. `make dev DB=postgres` (container) and `make dev DB=cnpg` (CloudNativePG on `kind`), `HPC_OPS_USER_KEY_FILE`, and a hosting guide covering managed and self-hosted setups ([docs/postgres-hosting.md](../postgres-hosting.md)).
-5. Optional, later: a "Mine" filter in Chats, and erasing a user's runs.
+5. A "Mine" filter in Chats (`GET /api/runs?mine=true`), erasing your own runs from Settings (`DELETE /api/runs/mine`), and `hpc-ops runs erase` for an operator acting on someone's request.

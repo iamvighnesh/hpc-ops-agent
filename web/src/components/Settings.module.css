@@ -114,3 +114,87 @@
   color: var(--warn);
   font-size: 12px;
 }
+
+.erase {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.danger,
+.plain,
+.destroy {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.2s var(--ease), opacity 0.2s var(--ease);
+}
+
+.danger,
+.plain {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.danger {
+  color: var(--bad);
+}
+
+.plain {
+  color: var(--ink);
+}
+
+.danger:hover:not(:disabled),
+.plain:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.danger:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.destroy {
+  border: 0;
+  background: var(--bad);
+  color: #fff;
+  font-weight: 600;
+}
+
+.destroy:disabled,
+.plain:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.danger:focus-visible,
+.plain:focus-visible,
+.destroy:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--bad);
+  border-radius: var(--radius);
+  background: var(--bad-bg);
+}
+
+.confirmtitle {
+  margin: 0;
+  font-weight: 600;
+}
+
+.confirmbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

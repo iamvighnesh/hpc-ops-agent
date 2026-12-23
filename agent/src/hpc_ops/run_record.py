@@ -16,6 +16,7 @@ for the orchestrator and its sub-agents. In multi mode, messages are the orchest
 each sub-agent run is listed under subagents, and usage is the total of all of them.
 """
 
+import fcntl
 import hashlib
 import hmac
 import json
@@ -27,7 +28,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import IO, Any, Literal
 
 from hpc_ops import __version__
 from hpc_ops.agent import AgentResult
@@ -214,8 +215,25 @@ def build_record(
 def append_record(path: Path, record: dict[str, Any]) -> None:
     """Append one record as a single line, creating the file and folders if needed."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as file:
-        file.write(json.dumps(record, ensure_ascii=False) + "\n")
+    line = json.dumps(record, ensure_ascii=False) + "\n"
+    while True:
+        with path.open("a", encoding="utf-8") as file:
+            # JsonlRunStore.erase holds this lock while it writes a new file and moves it
+            # into place. If that happened while we waited, this handle is the old file:
+            # open the new one and try again, or the run would be lost.
+            fcntl.flock(file, fcntl.LOCK_EX)
+            if _same_file(file, path):
+                file.write(line)
+                return
+
+
+def _same_file(file: IO[str], path: Path) -> bool:
+    try:
+        now = path.stat()
+    except FileNotFoundError:
+        return False
+    opened = os.fstat(file.fileno())
+    return (opened.st_dev, opened.st_ino) == (now.st_dev, now.st_ino)
 
 
 def _subagent(run: SubAgentRun) -> dict[str, Any]:

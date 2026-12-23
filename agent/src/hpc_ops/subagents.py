@@ -228,6 +228,7 @@ class SubAgentRun:
 
 
 type SubAgentObserver = Callable[[str, ToolCall, ToolOutput], None]
+type SubAgentStartObserver = Callable[[str, ToolCall], None]
 
 
 @dataclass
@@ -245,6 +246,7 @@ class Delegates:
     max_turns: int = DEFAULT_MAX_TURNS
     on_tool_call: SubAgentObserver | None = None
     run_id: str | None = None
+    on_tool_start: SubAgentStartObserver | None = None
     _runs: dict[int, SubAgentRun] = field(default_factory=dict, init=False, repr=False)
     _started: int = field(default=0, init=False, repr=False)
 
@@ -267,6 +269,7 @@ class Delegates:
         index = self._started
         self._started += 1
         observer = self.on_tool_call
+        starts = self.on_tool_start
         result = await run_agent(
             question,
             model=self.model,
@@ -276,6 +279,7 @@ class Delegates:
             on_tool_call=None if observer is None else lambda c, o: observer(agent.name, c, o),
             run_id=self.run_id,
             agent_name=agent.name,
+            on_tool_start=None if starts is None else lambda c: starts(agent.name, c),
         )
         self._runs[index] = SubAgentRun(agent.name, question, result)
         if result.outcome != "answered":
@@ -307,14 +311,17 @@ async def run_multi_agent(
     max_turns: int = DEFAULT_MAX_TURNS,
     on_tool_call: SubAgentObserver | None = None,
     run_id: str | None = None,
+    on_tool_start: SubAgentStartObserver | None = None,
 ) -> MultiAgentResult:
     """Answer a question with the orchestrator and its two sub-agents.
 
     on_tool_call sees every tool call, tagged with the agent that made it: "orchestrator"
-    for calls to a specialist, or the specialist's name for MCP tool calls.
+    for calls to a specialist, or the specialist's name for MCP tool calls. on_tool_start
+    sees the same calls, tagged the same way, as they begin.
     """
-    delegates = Delegates(model, tools, max_turns, on_tool_call, run_id)
+    delegates = Delegates(model, tools, max_turns, on_tool_call, run_id, on_tool_start)
     observer = on_tool_call
+    starts = on_tool_start
     result = await run_agent(
         question,
         model=model,
@@ -324,5 +331,6 @@ async def run_multi_agent(
         on_tool_call=None if observer is None else lambda c, o: observer("orchestrator", c, o),
         run_id=run_id,
         agent_name="orchestrator",
+        on_tool_start=None if starts is None else lambda c: starts("orchestrator", c),
     )
     return MultiAgentResult(result, tuple(delegates.runs))

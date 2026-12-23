@@ -96,10 +96,17 @@ def test_ask_streams_run_tool_and_answer_events_and_records_the_run(
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     events = _events(response)
-    assert [name for name, _ in events] == ["run", "tool", "answer"]
-    run, tool, answer = (data for _, data in events)
+    assert [name for name, _ in events] == ["run", "tool_start", "tool", "answer"]
+    run, start, tool, answer = (data for _, data in events)
     assert run["mode"] == "single"
+    assert start == {
+        "id": "call_1",
+        "agent": "hpc-ops",
+        "name": "get_job_queue",
+        "arguments": CLUSTER,
+    }
     assert tool == {
+        "id": "call_1",
         "agent": "hpc-ops",
         "name": "get_job_queue",
         "arguments": CLUSTER,
@@ -142,6 +149,13 @@ def test_recorded_runs_are_listed_and_read_back(server_binary: Path, tmp_path: P
     assert client.get("/api/runs", params={"limit": 0}).status_code == 422
 
 
+def test_mine_and_erase_need_sign_in(tmp_path: Path) -> None:
+    client = TestClient(create_app(_config(tmp_path / "unused", tmp_path / "runs.jsonl")))
+
+    assert client.get("/api/runs?mine=true").status_code == 400
+    assert client.delete("/api/runs/mine?confirm=erase").status_code == 400
+
+
 def test_runs_are_404_when_recording_is_off(tmp_path: Path) -> None:
     client = TestClient(create_app(_config(tmp_path / "unused", None)))
     assert client.get("/api/runs").status_code == 404
@@ -161,10 +175,12 @@ def test_ask_in_multi_mode_names_the_subagent_on_tool_events(server_binary: Path
     response = TestClient(app).post("/api/ask", json={"question": "Why?", "mode": "multi"})
 
     events = _events(response)
-    tools = [(data["agent"], data["name"]) for name, data in events if name == "tool"]
+    tools = [(name, data["agent"], data["name"]) for name, data in events if "tool" in name]
     assert tools == [
-        ("workload-and-cost", "get_job_queue"),
-        ("orchestrator", "ask_workload_and_cost"),
+        ("tool_start", "orchestrator", "ask_workload_and_cost"),
+        ("tool_start", "workload-and-cost", "get_job_queue"),
+        ("tool", "workload-and-cost", "get_job_queue"),
+        ("tool", "orchestrator", "ask_workload_and_cost"),
     ]
     assert events[-1][1]["recorded"] is False
 

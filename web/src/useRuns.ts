@@ -11,7 +11,7 @@ export type RunsState =
 const SEARCH_DELAY_MS = 250;
 
 /** The newest recorded runs whose question or clusters match `query`, a page at a time. */
-export function useRuns(query: string): { state: RunsState; loadMore: () => void } {
+export function useRuns(query: string, mine = false): { state: RunsState; loadMore: () => void } {
   const [state, setState] = useState<RunsState>({ kind: "loading" });
   const controller = useRef<AbortController | null>(null);
 
@@ -22,7 +22,7 @@ export function useRuns(query: string): { state: RunsState; loadMore: () => void
     // Wait for typing to pause; the first load has no query and starts at once.
     const timer = setTimeout(
       () => {
-        fetchRuns({ q: query }, current.signal).then(
+        fetchRuns({ q: query, mine }, current.signal).then(
           (page) => setState({ kind: "ok", runs: page.runs, next: page.next, loadingMore: false }),
           (err: unknown) => setState((s) => failed(err) ?? s),
         );
@@ -33,20 +33,20 @@ export function useRuns(query: string): { state: RunsState; loadMore: () => void
       clearTimeout(timer);
       current.abort();
     };
-  }, [query]);
+  }, [query, mine]);
 
   const loadMore = useCallback(() => {
     if (state.kind !== "ok" || !state.next || state.loadingMore) return;
     const current = controller.current;
     setState({ ...state, loadingMore: true });
-    fetchRuns({ q: query, before: state.next }, current?.signal).then(
+    fetchRuns({ q: query, before: state.next, mine }, current?.signal).then(
       (page) =>
         setState((s) =>
           s.kind === "ok" ? { kind: "ok", runs: [...s.runs, ...page.runs], next: page.next, loadingMore: false } : s,
         ),
       (err: unknown) => setState((s) => failed(err) ?? s),
     );
-  }, [state, query]);
+  }, [state, query, mine]);
 
   return { state, loadMore };
 }

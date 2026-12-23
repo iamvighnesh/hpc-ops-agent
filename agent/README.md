@@ -47,6 +47,15 @@ HPC_OPS_DATABASE_URL=postgresql://... uv run hpc-ops runs import runs/runs.jsonl
 uv run hpc-ops runs export --output runs-export.jsonl
 ```
 
+With sign-in on, each run records an opaque `userId`, and a signed-in user can erase their own runs from Settings in the UI. To erase someone's runs for them, give their OIDC issuer (the `iss` claim of their token) and subject: the `oid` claim when the token has one, as Microsoft Entra ID tokens do, otherwise `sub`. The API uses the same claims. The command finds their `userId` with the same key the API uses, from `HPC_OPS_USER_KEY_FILE` or beside `--record`, and never creates a key. Without `--yes` it only counts the runs:
+
+```bash
+uv run hpc-ops runs erase --issuer https://login.microsoftonline.com/TENANT_ID/v2.0 --subject SUBJECT
+uv run hpc-ops runs erase --issuer https://login.microsoftonline.com/TENANT_ID/v2.0 --subject SUBJECT --yes
+```
+
+Erasing deletes the stored runs only. Exports, eval fixtures and database backups taken earlier keep their copies.
+
 The PostgreSQL tests run when `HPC_OPS_TEST_DATABASE_URL` names a database they may empty:
 
 ```bash
