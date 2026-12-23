@@ -41,6 +41,7 @@ from hpc_ops.sweep import DEFAULT_INTERVAL_SECONDS
 from hpc_ops.telemetry import build_tracer_provider
 
 SERVER_ENV = "HPC_OPS_MCP_SERVER"
+WEB_DIR_ENV = "HPC_OPS_WEB_DIR"
 DEFAULT_SCENARIO = "default"
 DEFAULT_RECORD = Path("runs/runs.jsonl")
 DEFAULT_HOST = "127.0.0.1"
@@ -103,6 +104,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve.add_argument(
         "--no-sweep", action="store_true", help="do not sweep; GET /api/fleet returns 404"
+    )
+    web_dir = os.environ.get(WEB_DIR_ENV)
+    serve.add_argument(
+        "--web-dir",
+        type=Path,
+        default=Path(web_dir) if web_dir else None,
+        metavar="DIR",
+        help="also serve the built web UI in DIR (web/dist after `npm run build`) at / "
+        f"(default: ${WEB_DIR_ENV}, else the API alone)",
     )
     serve.add_argument(
         "--auth",
@@ -204,6 +214,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"MCP server binary not found ({args.server!r}). Build it with "
             "`go build -o bin/hpc-ops-mcp ./cmd/server` in mcp-server/, then pass "
             f"--server or set {SERVER_ENV}."
+        )
+    if args.command == "serve" and args.web_dir and not (args.web_dir / "index.html").is_file():
+        parser.error(
+            f"no built web UI in {args.web_dir}: run `npm run build` in web/, which writes web/dist"
         )
     try:
         config = ask_config(args)
@@ -397,7 +411,9 @@ def _serve(args: argparse.Namespace, config: AskConfig, auth: OidcConfig | None)
             "replica mounts from the same secret",
             file=sys.stderr,
         )
-    app = create_app(config, sweep_interval=interval, auth=auth, verifier=verifier)
+    app = create_app(
+        config, sweep_interval=interval, auth=auth, verifier=verifier, web_dir=args.web_dir
+    )
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 

@@ -13,7 +13,7 @@ With sign-in on, the web UI signs users in with an OpenID Connect identity provi
 
 `--auth oidc` requires the settings and `--auth off` ignores them. The `HPC_OPS_ENTRA_*` variables of an earlier version are no longer read: with any of them set, `serve` stops and asks for the `HPC_OPS_OIDC_*` settings, unless `--auth off` is given.
 
-With sign-in off, whether by `auto` or `--auth off`, `serve` listens only on this machine (`127.0.0.1`, `localhost` or `::1`): a `--host` any other machine can reach stops it at start, because an open API lets anyone ask about the clusters and read every recorded run.
+With sign-in off, whether by `auto` or `--auth off`, `serve` listens only on this machine (`127.0.0.1`, `localhost` or `::1`): a `--host` any other machine can reach stops it at start, because an open API lets anyone ask about the clusters and read every recorded run. The container image and the Helm chart keep that rule ([deployment.md](deployment.md)).
 
 ## Who asked each run
 

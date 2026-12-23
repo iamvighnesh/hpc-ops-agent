@@ -78,7 +78,7 @@ uv run hpc-ops serve
 curl -N http://127.0.0.1:8000/api/ask -H 'content-type: application/json' -d '{"question": "Why is rl-sweep-1 still pending?"}'
 ```
 
-`GET /api/health` reports the version, model, effort, prompt caching and backend. `POST /api/ask` takes `{"question": "...", "mode": "single"}` (questions of 1 to 4,000 characters; mode `single` or `multi`) and streams server-sent events:
+`--web-dir DIR` (or `HPC_OPS_WEB_DIR`) also serves the built web UI, `web/dist` after `npm run build`, on the same port, which is how the [container image](../docs/deployment.md) runs. `GET /api/health` reports only that the API is up, and its version. `POST /api/ask` takes `{"question": "...", "mode": "single"}` (questions of 1 to 4,000 characters; mode `single` or `multi`) and streams server-sent events:
 
 | Event | When | Data |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ curl -N http://127.0.0.1:8000/api/ask -H 'content-type: application/json' -d '{"
 | `answer` | Last, on success | `runId`, `outcome`, `answer`, `turns`, `usage`, `recorded` |
 | `error` | Last, on failure | `message` |
 
-Runs are recorded exactly as with `ask`. Closing the connection cancels the run and stops its MCP server process. The API has no authentication yet, so it listens on localhost only by default.
+Runs are recorded exactly as with `ask`. Closing the connection cancels the run and stops its MCP server process. Without sign-in ([docs/sign-in.md](../docs/sign-in.md)) the API refuses to listen anywhere but this machine.
 
 ## Tracing
 

@@ -1,0 +1,16 @@
+# Send only what the Dockerfile copies: no git history, secrets, run records or local builds.
+*
+!agent/pyproject.toml
+!agent/uv.lock
+!agent/README.md
+!agent/src
+!mcp-server
+!web
+**/__pycache__
+**/*.jsonl
+**/.env*
+**/*.pem
+**/kubeconfig*
+**/node_modules
+mcp-server/bin
+web/dist

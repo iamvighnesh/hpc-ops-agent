@@ -1,0 +1,104 @@
+# Settings for the hpc-ops-agent chart. docs/deployment.md explains each group.
+# Secrets are never values: every key and password is named as an existing Secret.
+
+image:
+  repository: ghcr.io/iamvighnesh/hpc-ops-agent
+  # Empty uses the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# More than one replica needs database.url, so every replica reads the same runs.
+replicas: 1
+
+model:
+  # Secret holding the Anthropic API key. Without it the fleet view works and questions fail.
+  apiKeySecret:
+    name: ""
+    key: api-key
+
+# The clusters to serve, in the format of mcp-server/clusters.example.yaml. A kube entry
+# without a kubeconfig reads the cluster the pod runs in, through its service account.
+clusters:
+  - name: in-cluster
+    backend: kube
+
+# Secret with kubeconfig files for other clusters, mounted at /etc/hpc-ops/kubeconfigs.
+# An entry above then sets, for example, kubeconfig: /etc/hpc-ops/kubeconfigs/research
+kubeconfigSecret: ""
+
+# Sign-in with an OpenID Connect provider (docs/sign-in.md). While issuer is empty,
+# sign-in is off: the app listens only inside its pod, no Service is created, and
+# kubectl port-forward is the way in.
+auth:
+  issuer: ""
+  clientId: ""
+  audience: ""
+  # Space separated, on top of openid and profile.
+  scopes: ""
+  requiredScope: ""
+  sendAudience: false
+  providerName: ""
+
+# Run records. Without a url they live in the pod and are lost when it restarts.
+database:
+  # postgresql://hpcops@HOST:5432/hpcops?sslmode=verify-full, without the password.
+  url: ""
+  passwordSecret:
+    name: ""
+    key: password
+  # Secret with the CA certificate that sslmode=verify-full checks the server against.
+  caSecret:
+    name: ""
+    key: ca.crt
+
+# Secret with the key that turns a signed-in person into an opaque user id
+# (docs/postgres-hosting.md). Required when both sign-in and the database are on.
+userKeySecret:
+  name: ""
+  key: user-key
+
+sweepIntervalSeconds: 300
+
+# More `hpc-ops serve` flags, for example ["--effort", "medium"].
+extraArgs: []
+# More environment variables, for example OTEL_EXPORTER_OTLP_ENDPOINT.
+extraEnv: []
+
+serviceAccount:
+  # Empty uses the release's full name.
+  name: ""
+  annotations: {}
+
+rbac:
+  # A ClusterRole that can only list nodes, pods and Kueue objects. Turn it off when every
+  # cluster above has its own kubeconfig, or when RBAC is managed elsewhere.
+  create: true
+
+service:
+  type: ClusterIP
+  port: 80
+
+# Needs sign-in. The IdP must allow https://HOST/redirect.html and https://HOST.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  # Secret with the TLS certificate. Browsers allow sign-in only over HTTPS.
+  tlsSecretName: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+# Time for running questions to finish when a pod is replaced.
+terminationGracePeriodSeconds: 120
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -1,0 +1,183 @@
+{{- include "hpc-ops.validate" . -}}
+{{- $signIn := ne .Values.auth.issuer "" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "hpc-ops.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "hpc-ops.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: {{- include "hpc-ops.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "hpc-ops.labels" . | nindent 8 }}
+      annotations:
+        # Restarts the pods when the clusters change.
+        checksum/clusters: {{ toYaml .Values.clusters | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "hpc-ops.serviceAccountName" . }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Lets the app read the mounted secrets and write /data.
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hpc-ops
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --clusters=/etc/hpc-ops/config/clusters.yaml
+            - --record=/data/runs.jsonl
+            - --sweep-interval={{ .Values.sweepIntervalSeconds }}
+            {{- if $signIn }}
+            - --auth=oidc
+            - --host=0.0.0.0
+            {{- else }}
+            # Open to anyone who can reach it, so only this pod (and port-forward) can.
+            - --auth=off
+            - --host=127.0.0.1
+            {{- end }}
+            {{- with .Values.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            {{- with .Values.model.apiKeySecret }}
+            {{- if .name }}
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ .name | quote }}, key: {{ .key | quote }}}
+            {{- end }}
+            {{- end }}
+            {{- if $signIn }}
+            {{- with .Values.auth }}
+            - {name: HPC_OPS_OIDC_ISSUER, value: {{ .issuer | quote }}}
+            - {name: HPC_OPS_OIDC_CLIENT_ID, value: {{ .clientId | quote }}}
+            - {name: HPC_OPS_OIDC_AUDIENCE, value: {{ .audience | quote }}}
+            - {name: HPC_OPS_OIDC_SCOPES, value: {{ .scopes | quote }}}
+            - {name: HPC_OPS_OIDC_REQUIRED_SCOPE, value: {{ .requiredScope | quote }}}
+            - {name: HPC_OPS_OIDC_SEND_AUDIENCE, value: {{ .sendAudience | quote }}}
+            - {name: HPC_OPS_OIDC_PROVIDER_NAME, value: {{ .providerName | quote }}}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.database }}
+            {{- if .url }}
+            - {name: HPC_OPS_DATABASE_URL, value: {{ .url | quote }}}
+            {{- if .passwordSecret.name }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ .passwordSecret.name | quote }}, key: {{ .passwordSecret.key | quote }}}
+            {{- end }}
+            {{- if .caSecret.name }}
+            - {name: PGSSLROOTCERT, value: /etc/hpc-ops/db-ca/ca.crt}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.userKeySecret.name }}
+            - {name: HPC_OPS_USER_KEY_FILE, value: /etc/hpc-ops/user-key/user-key}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if $signIn }}
+          ports:
+            - name: http
+              containerPort: 8000
+          {{- end }}
+          # The kubelet cannot reach a loopback address, so without sign-in the probes run
+          # inside the container.
+          {{- $check := `import http.client as h; c = h.HTTPConnection("127.0.0.1", 8000, timeout=4); c.request("GET", "/api/health"); assert c.getresponse().status == 200` }}
+          startupProbe:
+            {{- if $signIn }}
+            httpGet: {path: /api/health, port: http}
+            {{- else }}
+            exec: {command: [python, -IS, -c, {{ $check | quote }}]}
+            {{- end }}
+            periodSeconds: 3
+            timeoutSeconds: 5
+            failureThreshold: 40
+          readinessProbe:
+            {{- if $signIn }}
+            httpGet: {path: /api/health, port: http}
+            {{- else }}
+            exec: {command: [python, -IS, -c, {{ $check | quote }}]}
+            {{- end }}
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            {{- if $signIn }}
+            httpGet: {path: /api/health, port: http}
+            {{- else }}
+            exec: {command: [python, -IS, -c, {{ $check | quote }}]}
+            {{- end }}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: config, mountPath: /etc/hpc-ops/config, readOnly: true}
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            {{- if .Values.kubeconfigSecret }}
+            - {name: kubeconfigs, mountPath: /etc/hpc-ops/kubeconfigs, readOnly: true}
+            {{- end }}
+            {{- if and .Values.database.url .Values.database.caSecret.name }}
+            - {name: db-ca, mountPath: /etc/hpc-ops/db-ca, readOnly: true}
+            {{- end }}
+            {{- if .Values.userKeySecret.name }}
+            - {name: user-key, mountPath: /etc/hpc-ops/user-key, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "hpc-ops.fullname" . }}
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        {{- with .Values.kubeconfigSecret }}
+        - name: kubeconfigs
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if and .Values.database.url .Values.database.caSecret.name }}
+        - name: db-ca
+          secret:
+            secretName: {{ .Values.database.caSecret.name }}
+            items:
+              - {key: {{ .Values.database.caSecret.key | quote }}, path: ca.crt}
+        {{- end }}
+        {{- if .Values.userKeySecret.name }}
+        - name: user-key
+          secret:
+            secretName: {{ .Values.userKeySecret.name }}
+            defaultMode: 0440
+            items:
+              - {key: {{ .Values.userKeySecret.key | quote }}, path: user-key}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

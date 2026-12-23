@@ -1,0 +1,10 @@
+apiVersion: v2
+name: hpc-ops-agent
+description: Read-only AI agent for Kubernetes HPC and GPU clusters (API, web UI and MCP server in one pod)
+type: application
+# Bump version with every chart change; appVersion is the agent's version and the default image tag.
+version: 0.1.0
+appVersion: "0.14.0"
+home: https://github.com/iamvighnesh/hpc-ops-agent
+sources:
+  - https://github.com/iamvighnesh/hpc-ops-agent

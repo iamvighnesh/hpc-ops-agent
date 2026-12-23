@@ -17,6 +17,7 @@ from hpc_ops.messages import (
     UserMessage,
 )
 from hpc_ops.run_record import (
+    BUILD_COMMIT_ENV,
     Provenance,
     RunSettings,
     append_record,
@@ -196,6 +197,17 @@ def test_provenance_outside_a_repository_is_unknown(tmp_path: Path) -> None:
     provenance = current_provenance("p", tmp_path)
 
     assert provenance.commit is None
+    assert provenance.dirty is None
+
+
+def test_provenance_in_an_image_is_the_commit_it_was_built_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(BUILD_COMMIT_ENV, "9443ceb")
+
+    provenance = current_provenance("p", tmp_path)
+
+    assert provenance.commit == "9443ceb"
     assert provenance.dirty is None
 
 

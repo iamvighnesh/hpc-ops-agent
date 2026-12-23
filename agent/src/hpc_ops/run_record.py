@@ -53,6 +53,9 @@ USER_KEY_BYTES = 32
 # A key shared by every replica, mounted from a secret store (ADR 0004).
 USER_KEY_FILE_ENV = "HPC_OPS_USER_KEY_FILE"
 
+# The commit an image was built from, set by the Dockerfile: an image has no git checkout.
+BUILD_COMMIT_ENV = "HPC_OPS_BUILD_COMMIT"
+
 # The package's own folder: git commands run here, so the commit is the agent's,
 # whatever folder the CLI was started from.
 _PACKAGE_DIR = Path(__file__).resolve().parent
@@ -90,9 +93,12 @@ class Provenance:
 def current_provenance(system_prompt: str, repo_dir: Path = _PACKAGE_DIR) -> Provenance:
     """Return the git commit and dirty state of repo_dir, and the prompt's SHA-256.
 
-    Outside a git checkout, or without git installed, commit and dirty are None.
+    Outside a git checkout, or without git installed, dirty is None and the commit is
+    the one HPC_OPS_BUILD_COMMIT names, or None when that is not set either.
     """
     commit = _git(repo_dir, "rev-parse", "--short", "HEAD")
+    if commit is None:
+        commit = os.environ.get(BUILD_COMMIT_ENV, "").strip()
     status = _git(repo_dir, "status", "--porcelain", "--untracked-files=no")
     return Provenance(
         commit=commit or None,

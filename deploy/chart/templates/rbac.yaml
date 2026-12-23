@@ -1,0 +1,29 @@
+{{- if .Values.rbac.create }}
+# Exactly the calls the kube backend makes: lists, nothing else. No Secrets, no writes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "hpc-ops.clusterRoleName" . }}
+  labels: {{- include "hpc-ops.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [nodes, pods]
+    verbs: [list]
+  - apiGroups: [kueue.x-k8s.io]
+    resources: [clusterqueues, localqueues, resourceflavors, workloads]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "hpc-ops.clusterRoleName" . }}
+  labels: {{- include "hpc-ops.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "hpc-ops.clusterRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "hpc-ops.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

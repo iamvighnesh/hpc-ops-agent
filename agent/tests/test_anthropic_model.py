@@ -1,9 +1,11 @@
 import json
+import os
+from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
-from anthropic import AsyncAnthropic, OpenTelemetryOptions
+from anthropic import AnthropicError, AsyncAnthropic, OpenTelemetryOptions
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
@@ -273,6 +275,19 @@ async def test_sdk_span_is_kept_but_trace_context_is_not_sent(
     assert ("traceparent" in api.headers[0]) is sends_traceparent
     sdk_spans = [s for s in spans.get_finished_spans() if s.name != "chat"]
     assert len(sdk_spans) == 1
+
+
+@pytest.mark.anyio
+async def test_missing_credentials_say_how_to_set_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in [name for name in os.environ if name.startswith("ANTHROPIC_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(tmp_path))  # no profile from `ant auth login`
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+
+    with pytest.raises(AnthropicError, match="set ANTHROPIC_API_KEY"):
+        await AnthropicModel().complete(system="s", messages=[UserMessage("q")], tools=[])
 
 
 def test_default_client_uses_the_open_telemetry_option(monkeypatch: pytest.MonkeyPatch) -> None:

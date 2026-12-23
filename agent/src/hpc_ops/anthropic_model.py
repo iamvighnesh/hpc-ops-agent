@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import cast
 
-from anthropic import AsyncAnthropic, OpenTelemetryOptions, omit
+from anthropic import AnthropicError, AsyncAnthropic, OpenTelemetryOptions, omit
 from anthropic.types.beta import (
     BetaCacheControlEphemeralParam,
     BetaContentBlock,
@@ -97,19 +97,27 @@ class AnthropicModel:
         api_system: str | list[BetaTextBlockParam] = system
         if self._prompt_cache:
             api_system = [{"type": "text", "text": system, "cache_control": EPHEMERAL}]
-        async with self._client.beta.messages.stream(
-            model=self._model,
-            max_tokens=self._max_tokens,
-            system=api_system,
-            cache_control=EPHEMERAL if self._prompt_cache else omit,
-            messages=to_api_messages(messages),
-            tools=[to_api_tool(spec) for spec in tools],
-            thinking={"type": "adaptive"},
-            output_config={"effort": self._effort},
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
-        ) as stream:
-            response = await stream.get_final_message()
+        try:
+            async with self._client.beta.messages.stream(
+                model=self._model,
+                max_tokens=self._max_tokens,
+                system=api_system,
+                cache_control=EPHEMERAL if self._prompt_cache else omit,
+                messages=to_api_messages(messages),
+                tools=[to_api_tool(spec) for spec in tools],
+                thinking={"type": "adaptive"},
+                output_config={"effort": self._effort},
+                betas=[FALLBACK_BETA],
+                fallbacks="default",
+            ) as stream:
+                response = await stream.get_final_message()
+        except TypeError as err:
+            # What the SDK raises when it finds no credentials, before any request.
+            if "authentication method" not in str(err):
+                raise
+            raise AnthropicError(
+                "no Anthropic credentials: set ANTHROPIC_API_KEY or run `ant auth login`"
+            ) from err
         return from_api_message(response)
 
 

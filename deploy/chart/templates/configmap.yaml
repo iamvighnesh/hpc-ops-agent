@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "hpc-ops.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "hpc-ops.labels" . | nindent 4 }}
+data:
+  clusters.yaml: |
+    clusters: {{- toYaml .Values.clusters | nindent 6 }}
