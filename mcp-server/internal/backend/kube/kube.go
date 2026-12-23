@@ -2,10 +2,10 @@
 //
 // It reads nodes and pods with client-go, and Kueue ClusterQueues, LocalQueues
 // and Workloads with Kueue's typed client. Node pools are the values of one
-// node label, by default Karpenter's karpenter.sh/nodepool. Sources that the
-// cluster's API server does not hold (OpenCost, Prometheus and spot eviction
-// history) are not read yet: those methods return ErrNotAvailable, so tools
-// report an error instead of mixing real and simulated data.
+// node label, by default Karpenter's karpenter.sh/nodepool. GPU usage comes
+// from Prometheus when Options.Prometheus is set. Costs (OpenCost) and spot
+// eviction history are not read yet: those methods return ErrNotAvailable, so
+// tools report an error instead of mixing real and simulated data.
 package kube
 
 import (
@@ -22,6 +22,7 @@ import (
 	kueueclient "sigs.k8s.io/kueue/client-go/clientset/versioned"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/prom"
 )
 
 // Compile-time check that *Backend satisfies backend.Backend.
@@ -56,6 +57,9 @@ type Options struct {
 	// PoolLabel is the node label whose value names the node's pool. Nodes
 	// without it are counted in the cluster's node count but in no pool.
 	PoolLabel string
+	// Prometheus holds the cluster's dcgm-exporter metrics. Nil makes
+	// GPUUsage return ErrNotAvailable.
+	Prometheus *prom.Client
 	// Now returns the current time; nil means time.Now.
 	Now func() time.Time
 }
@@ -86,10 +90,13 @@ func (b *Backend) ClusterName() string {
 	return b.opts.ClusterName
 }
 
-// Unavailable implements backend.Partial: spot eviction history, cost and
-// GPU usage are not read yet, and Kueue data needs a Kueue client.
+// Unavailable implements backend.Partial: spot eviction history and cost are
+// not read yet, GPU usage needs Prometheus and Kueue data a Kueue client.
 func (b *Backend) Unavailable() []backend.Data {
-	missing := []backend.Data{backend.DataSpotEvictions, backend.DataCost, backend.DataGPUUsage}
+	missing := []backend.Data{backend.DataSpotEvictions, backend.DataCost}
+	if b.opts.Prometheus == nil {
+		missing = append(missing, backend.DataGPUUsage)
+	}
 	if b.kueue == nil {
 		missing = append(missing, backend.DataKueue)
 	}
@@ -185,11 +192,6 @@ func (b *Backend) CostAllocations(_ context.Context, _, _ time.Time) ([]backend.
 	return nil, fmt.Errorf("OpenCost allocations: %w", ErrNotAvailable)
 }
 
-// GPUUsage implements backend.Backend.
-func (b *Backend) GPUUsage(_ context.Context) ([]backend.GPUUsage, error) {
-	return nil, fmt.Errorf("GPU usage metrics: %w", ErrNotAvailable)
-}
-
 // pool is the nodes that share one pool label value.
 type pool struct {
 	name  string
@@ -280,15 +282,18 @@ func readiness(n *corev1.Node) (ready bool, reason string, since time.Time) {
 func gpusByNode(pods []corev1.Pod) map[string]int {
 	out := map[string]int{}
 	for i := range pods {
-		p := &pods[i]
-		if p.Spec.NodeName == "" || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
-			continue
-		}
-		if n := podGPUs(&p.Spec); n > 0 {
-			out[p.Spec.NodeName] += n
+		if p := &pods[i]; holdsGPUs(p) {
+			out[p.Spec.NodeName] += podGPUs(&p.Spec)
 		}
 	}
 	return out
+}
+
+// holdsGPUs reports whether a pod takes GPUs on a node: it asks for some, is
+// scheduled and has not finished.
+func holdsGPUs(p *corev1.Pod) bool {
+	return p.Spec.NodeName != "" && p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed &&
+		podGPUs(&p.Spec) > 0
 }
 
 // podGPUs is a pod's effective GPU request, as the scheduler computes it:

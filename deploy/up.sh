@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create one local cluster: kind for the system pool, KWOK for simulated GPU
-# nodes, Kueue for the job queue, and jobs mirroring a scenario. Safe to run
-# again: an existing cluster is reused, and its jobs are left alone while they
+# nodes, Kueue for the job queue, jobs mirroring a scenario and, when the
+# scenario has them, fake GPU metrics in Prometheus. Safe to run again: an existing cluster is reused, and its jobs are left alone while they
 # match the scenario and recreated when they do not.
 #
 # Usage: up.sh [CLUSTER] [MANIFESTS]
@@ -100,6 +100,11 @@ done
 log "adding Kueue flavors, queues and priority classes"
 kubectl apply -f "$MANIFESTS/kueue.yaml"
 
+# Before the jobs, because the metrics cover only pods that start afterwards.
+if grep -q "run.ai/simulated-gpu-node-pool:" "$MANIFESTS/nodes.yaml"; then
+  bash "$HERE/gpu-metrics.sh" "$CLUSTER"
+fi
+
 # job_state prints a job's state: missing, finished, pending (suspended, waiting
 # for quota) or admitted.
 job_state() {
@@ -114,7 +119,14 @@ job_state() {
   esac
 }
 
-# jobs_match_scenario checks that every job is where its folder says.
+# annotations prints the pod annotations that set a job's fake GPU metrics. The
+# arguments go to kubectl.
+annotations() {
+  kubectl "$@" -o jsonpath='{.spec.template.metadata.annotations.run\.ai/simulated-gpu-utilization} {.spec.template.metadata.annotations.gpu-fraction}'
+}
+
+# jobs_match_scenario checks that every job is where its folder says, and that it
+# reports the scenario's GPU metrics.
 jobs_match_scenario() {
   local want file state
   for want in admitted pending; do
@@ -122,6 +134,10 @@ jobs_match_scenario() {
       state="$(job_state "$file")"
       if [ "$state" != "$want" ]; then
         log "$(basename "$file" .yaml) is $state, not $want"
+        return 1
+      fi
+      if [ "$(annotations get -f "$file")" != "$(annotations create --dry-run=client -f "$file")" ]; then
+        log "$(basename "$file" .yaml) has other GPU metrics than its file"
         return 1
       fi
     done

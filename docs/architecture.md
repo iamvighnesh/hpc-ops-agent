@@ -15,8 +15,8 @@ Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed
 | MCP server | Go | Built | Seven read-only tools behind a `Backend` interface, with a `fake` backend and a `kube` backend. One server reads several named clusters (`-clusters`), and every tool but `list_clusters` takes a `cluster` argument |
 | Image and Helm chart | Dockerfile, YAML | Built | One image with the API, the web UI and the MCP server, and a chart that runs it with read-only access to its cluster ([deployment.md](deployment.md)) |
 | Scenario YAML | YAML | Built | Data for the `fake` backend that makes eval runs and demos repeatable |
-| Local kind cluster | YAML, shell | Built | `make up`: kind, simulated GPU and spot nodes (KWOK), Kueue queues and ResourceFlavors |
-| OpenCost and GPU metrics | | Planned | Cost, GPU utilisation and spot eviction history for the `kube` backend |
+| Local kind cluster | YAML, shell | Built | `make up`: kind, simulated GPU and spot nodes (KWOK), Kueue queues and ResourceFlavors, and Prometheus with fake GPU metrics |
+| Cost and spot evictions on `kube` | | Planned | OpenCost costs and spot eviction history for the `kube` backend |
 | Telemetry | Go and Python SDKs | Built | OpenTelemetry traces over OTLP/HTTP to Grafana LGTM (Tempo), plus a JSON Lines run record per agent run |
 
 ## MCP tools by backend
@@ -29,7 +29,7 @@ Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed
 | `get_job_queue` | Yes | Yes, from Kueue ClusterQueues, Workloads and ResourceFlavors |
 | `get_spot_eviction_risk` | Yes | Not yet: Kubernetes keeps no eviction history |
 | `get_cost_summary` | Yes | Not yet: needs OpenCost |
-| `get_gpu_utilization` | Yes | Not yet: needs DCGM-style GPU metrics |
+| `get_gpu_utilization` | Yes | Yes, from dcgm-exporter metrics in Prometheus, for clusters with a `prometheus` setting |
 
 ## Telemetry
 

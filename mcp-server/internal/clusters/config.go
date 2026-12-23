@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/prom"
 )
 
 // File is the YAML file passed with -clusters.
@@ -13,8 +15,8 @@ type File struct {
 	Clusters []Entry `json:"clusters"`
 }
 
-// Entry configures one cluster. Kubeconfig paths and contexts stay on the
-// server; only Info reaches the model.
+// Entry configures one cluster. Kubeconfig paths, contexts and the
+// Prometheus address stay on the server; only Info reaches the model.
 type Entry struct {
 	Name     string `json:"name"`
 	Backend  string `json:"backend"`
@@ -27,6 +29,8 @@ type Entry struct {
 	Kubeconfig        string `json:"kubeconfig,omitempty"`
 	KubeconfigContext string `json:"kubeconfigContext,omitempty"`
 	PoolLabel         string `json:"poolLabel,omitempty"`
+	// Prometheus holds the cluster's GPU metrics; nil leaves GPU use out.
+	Prometheus *prom.Config `json:"prometheus,omitempty"`
 }
 
 // Info returns what the model may see about the entry.
@@ -94,12 +98,15 @@ func (e Entry) validate() error {
 		if e.Scenario == "" {
 			return fmt.Errorf("fake backend needs scenario")
 		}
-		if e.Kubeconfig != "" || e.KubeconfigContext != "" || e.PoolLabel != "" {
-			return fmt.Errorf("kubeconfig, kubeconfigContext and poolLabel apply to the kube backend only")
+		if e.Kubeconfig != "" || e.KubeconfigContext != "" || e.PoolLabel != "" || e.Prometheus != nil {
+			return fmt.Errorf("kubeconfig, kubeconfigContext, poolLabel and prometheus apply to the kube backend only")
 		}
 	case "kube":
 		if e.Scenario != "" {
 			return fmt.Errorf("scenario applies to the fake backend only")
+		}
+		if e.Prometheus != nil {
+			return e.Prometheus.Validate()
 		}
 	default:
 		return fmt.Errorf("unknown backend %q: want fake or kube", e.Backend)

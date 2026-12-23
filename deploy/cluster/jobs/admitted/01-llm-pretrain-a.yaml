@@ -12,6 +12,12 @@ spec:
   # Kueue creates the Job suspended and resumes it once quota is reserved.
   suspend: true
   template:
+    metadata:
+      annotations:
+        # Read by fake-gpu-operator: GPU utilisation in percent, and the share of
+        # GPU memory in use.
+        run.ai/simulated-gpu-utilization: "92"
+        gpu-fraction: "0.85"
     spec:
       restartPolicy: Never
       containers:

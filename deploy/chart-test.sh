@@ -51,6 +51,14 @@ for kind in Service Ingress; do
 done
 echo "ok   sign-in on: Service and Ingress"
 
+metrics="$(render --set 'clusters[0].name=train,clusters[0].backend=kube' \
+  --set 'clusters[0].prometheus.url=https://prometheus.example.com' \
+  --set 'clusters[0].prometheus.labels.cluster=train' --set prometheusTokenSecret=prometheus)"
+for want in "url: https://prometheus.example.com" "mountPath: /etc/hpc-ops/prometheus-tokens"; do
+  grep -qF -- "$want" <<<"$metrics" || { echo "FAIL prometheus settings render no '$want'" >&2; exit 1; }
+done
+echo "ok   Prometheus address and tokens"
+
 refuses "needs auth.issuer, auth.clientId and auth.audience" --set auth.issuer=https://idp.example.com
 refuses "ingress needs sign-in" --set ingress.enabled=true,ingress.host=hpcops.example.com
 refuses "ingress.enabled needs ingress.host" --set "$SIGN_IN" --set ingress.enabled=true

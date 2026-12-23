@@ -36,6 +36,14 @@ type WorkloadGPUUtilization struct {
 	Underutilized        bool    `json:"underutilized"`
 }
 
+// UnmeasuredGPUs is a workload that holds GPUs without any metrics for them.
+type UnmeasuredGPUs struct {
+	Namespace string `json:"namespace"`
+	Workload  string `json:"workload"`
+	Pool      string `json:"pool"`
+	GPUs      int    `json:"gpus"`
+}
+
 // GPUUtilizationOutput summarises GPU use, most wasted GPU capacity first.
 type GPUUtilizationOutput struct {
 	ClusterField
@@ -46,14 +54,18 @@ type GPUUtilizationOutput struct {
 	IdleGPUEquivalents        float64                  `json:"idleGpuEquivalents"`
 	UnderutilizedBelowPercent float64                  `json:"underutilizedBelowPercent"`
 	Workloads                 []WorkloadGPUUtilization `json:"workloads"`
+	// Unmeasured is left out when every allocated GPU has metrics.
+	Unmeasured []UnmeasuredGPUs `json:"unmeasured,omitempty"`
 }
 
 func addGPUUtilization(s *mcp.Server, reg *clusters.Registry) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_gpu_utilization",
-		Description: "Return how much of their allocated GPUs each workload actually uses, averaged over the last hour from DCGM metrics: " +
+		Description: "Return how much of their allocated GPUs each workload actually uses, averaged over the last hour (or since it started, if later) from DCGM metrics: " +
 			"GPU utilisation and memory used, idle GPU-equivalents (gpus x (1 - utilisation)), and an underutilized flag below 30%. " +
 			"Totals give allocated GPUs, GPU-weighted average utilisation and total idle GPU-equivalents. " +
+			"If present, unmeasured lists workloads that hold GPUs but have no metrics: their use is unknown, not zero, " +
+			"and allocatedGpus and every other total leave them out. " +
 			"Workloads are ordered by idle GPU-equivalents, highest first. Pass a namespace to get one namespace.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, forCluster(reg, gpuUtilizationHandler))
@@ -80,6 +92,12 @@ func gpuUtilizationHandler(b backend.Backend) mcp.ToolHandlerFor[GPUUtilizationI
 		}
 		var busyGPUs float64
 		for _, u := range usage {
+			if u.Unmeasured {
+				out.Unmeasured = append(out.Unmeasured, UnmeasuredGPUs{
+					Namespace: u.Namespace, Workload: u.Workload, Pool: u.Pool, GPUs: u.GPUs,
+				})
+				continue
+			}
 			idle := float64(u.GPUs) * (1 - u.AvgUtilPercent/100)
 			out.AllocatedGPUs += u.GPUs
 			out.IdleGPUEquivalents += idle
@@ -89,8 +107,8 @@ func gpuUtilizationHandler(b backend.Backend) mcp.ToolHandlerFor[GPUUtilizationI
 				Workload:             u.Workload,
 				Pool:                 u.Pool,
 				GPUs:                 u.GPUs,
-				AvgUtilPercent:       u.AvgUtilPercent,
-				AvgMemoryUsedPercent: u.AvgMemoryUsedPercent,
+				AvgUtilPercent:       round2(u.AvgUtilPercent),
+				AvgMemoryUsedPercent: round2(u.AvgMemoryUsedPercent),
 				IdleGPUEquivalents:   round2(idle),
 				Underutilized:        u.AvgUtilPercent < underutilizedPercent,
 			})

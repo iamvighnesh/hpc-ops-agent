@@ -6,16 +6,26 @@
 package e2e
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"math"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/kube"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/prom"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/scenarios"
 )
 
 // newBackend reads the hpc-ops cluster that `make up` creates. It names the
@@ -169,6 +179,86 @@ func TestJobQueueMatchesTheDefaultScenario(t *testing.T) {
 	inference := byName["gpu-inference"]
 	if inference.GPUQuota != 16 || inference.AdmittedGPUs != 8 || inference.PendingWorkloads != 0 {
 		t.Errorf("gpu-inference = %+v", inference)
+	}
+}
+
+// forwardPrometheus runs kubectl port-forward to the cluster's Prometheus for
+// the length of the test and returns a client for it.
+func forwardPrometheus(t *testing.T, kubeContext string) *prom.Client {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(ctx, "kubectl", "--context", kubeContext, "-n", "hpc-ops-metrics",
+		"port-forward", "svc/prometheus", ":9090")
+	cmd.Stderr = os.Stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		_ = cmd.Wait() // killed, so it always fails
+	})
+	// The first line is: Forwarding from 127.0.0.1:PORT -> 9090
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatalf("kubectl port-forward: %v", err)
+	}
+	fields := strings.Fields(line)
+	if len(fields) < 3 {
+		t.Fatalf("kubectl port-forward printed %q", line)
+	}
+	client, err := prom.New(prom.Config{URL: "http://" + fields[2]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+// Pod annotations in deploy/cluster/jobs repeat the scenario's numbers, and
+// fake-gpu-operator turns them into dcgm-exporter metrics.
+func TestGPUUsageMatchesTheDefaultScenario(t *testing.T) {
+	data, err := scenarios.Read("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenario, err := fake.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := scenario.GPUUsage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := kube.NewFromKubeconfig("", "kind-hpc-ops", kube.Options{Prometheus: forwardPrometheus(t, "kind-hpc-ops")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Right after make up, Prometheus may not have scraped every pod yet.
+	var got []backend.GPUUsage
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(5 * time.Second) {
+		got, err = b.GPUUsage(context.Background())
+		if err == nil && !slices.ContainsFunc(got, func(u backend.GPUUsage) bool { return u.Unmeasured }) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GPU metrics are still missing: %+v, error %v", got, err)
+		}
+	}
+	for i := range got {
+		got[i].AvgUtilPercent = math.Round(got[i].AvgUtilPercent*100) / 100
+		got[i].AvgMemoryUsedPercent = math.Round(got[i].AvgMemoryUsedPercent*100) / 100
+	}
+	byName := func(x, y backend.GPUUsage) int {
+		return strings.Compare(x.Namespace+"/"+x.Workload, y.Namespace+"/"+y.Workload)
+	}
+	slices.SortFunc(got, byName)
+	want = slices.SortedFunc(slices.Values(want), byName)
+	if !slices.Equal(got, want) {
+		t.Errorf("GPUUsage() =\n%+v, want\n%+v", got, want)
 	}
 }
 

@@ -53,6 +53,18 @@ assert card["pendingWorkloads"] is not None, "no Kueue data"
 ' "$CONTEXT" || fail "the pod could not read its cluster"
 ok "the pod reads nodes, pods and Kueue through its service account"
 
+if kubectl -n hpc-ops-metrics get service prometheus >/dev/null 2>&1; then
+  printf %s "$fleet" | python3 -c '
+import json, sys
+fleet = json.load(sys.stdin)
+card = next(c for c in fleet["clusters"] if c["name"] == sys.argv[1])
+assert "get_gpu_utilization" not in card["notCovered"], "GPU utilisation is not covered"
+titles = [item["title"] for item in fleet["attention"] if item["rule"] == "underutilized"]
+assert titles == ["eval-e averages 12% GPU utilisation"], titles
+' "$CONTEXT" || fail "the pod did not read GPU utilisation from Prometheus"
+  ok "the pod reads GPU utilisation from Prometheus"
+fi
+
 account="system:serviceaccount:$NAMESPACE:$RELEASE"
 can() { kubectl auth can-i "$@" --all-namespaces --as "$account" 2>/dev/null || true; }
 [ "$(can list pods)" = yes ] || fail "the service account cannot list pods"

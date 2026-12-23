@@ -137,6 +137,9 @@ spec:
             {{- if .Values.kubeconfigSecret }}
             - {name: kubeconfigs, mountPath: /etc/hpc-ops/kubeconfigs, readOnly: true}
             {{- end }}
+            {{- if .Values.prometheusTokenSecret }}
+            - {name: prometheus-tokens, mountPath: /etc/hpc-ops/prometheus-tokens, readOnly: true}
+            {{- end }}
             {{- if and .Values.database.url .Values.database.caSecret.name }}
             - {name: db-ca, mountPath: /etc/hpc-ops/db-ca, readOnly: true}
             {{- end }}
@@ -153,6 +156,12 @@ spec:
           emptyDir: {}
         {{- with .Values.kubeconfigSecret }}
         - name: kubeconfigs
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+        {{- end }}
+        {{- with .Values.prometheusTokenSecret }}
+        - name: prometheus-tokens
           secret:
             secretName: {{ . }}
             defaultMode: 0440

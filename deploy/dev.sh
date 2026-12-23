@@ -105,6 +105,19 @@ if [ "$DB" = cnpg ]; then
   export HPC_OPS_DATABASE_URL="postgresql://hpcops@127.0.0.1:5434/hpcops?sslmode=require"
 fi
 
+# fleet.kind.yaml reads the hpc-ops cluster's GPU metrics through this port.
+if grep -q '127\.0\.0\.1:9091' "$ROOT/$CLUSTERS"; then
+  command -v kubectl >/dev/null || { echo "dev.sh: kubectl is not installed" >&2; exit 1; }
+  if (exec 3<>"/dev/tcp/127.0.0.1/9091") 2>/dev/null; then
+    echo "dev.sh: port 9091 is already in use; stop the old port-forward first" >&2
+    exit 1
+  fi
+  log "forwarding Prometheus to 127.0.0.1:9091"
+  kubectl --context kind-hpc-ops -n hpc-ops-metrics port-forward svc/prometheus 9091:9090 >/dev/null &
+  children+=($!)
+  wait_for_port 9091
+fi
+
 log "building the MCP server"
 (cd "$ROOT/mcp-server" && go build -o bin/hpc-ops-mcp ./cmd/server)
 export HPC_OPS_MCP_SERVER="$ROOT/mcp-server/bin/hpc-ops-mcp"

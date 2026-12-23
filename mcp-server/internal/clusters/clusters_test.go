@@ -84,6 +84,9 @@ func TestParse(t *testing.T) {
     backend: kube
     kubeconfigContext: aks-uksouth-train
     poolLabel: kubernetes.azure.com/agentpool
+    prometheus:
+      url: https://prometheus.example.com
+      labels: {cluster: aks-uksouth-train}
     provider: Azure
     region: UK South
   - name: scenario-default
@@ -97,6 +100,9 @@ func TestParse(t *testing.T) {
 	if len(entries) != 2 || entries[0].KubeconfigContext != "aks-uksouth-train" || entries[1].Scenario != "default" {
 		t.Fatalf("entries = %+v", entries)
 	}
+	if p := entries[0].Prometheus; p == nil || p.Labels["cluster"] != "aks-uksouth-train" {
+		t.Errorf("prometheus = %+v, want the cluster label", p)
+	}
 	wantInfo := Info{Name: "scenario-default", Source: "fake", Simulated: true}
 	if entries[1].Info() != wantInfo {
 		t.Errorf("Info() = %+v, want %+v", entries[1].Info(), wantInfo)
@@ -108,6 +114,8 @@ func TestParse(t *testing.T) {
 		"unknown backend":       "clusters:\n  - name: a\n    backend: slurm\n",
 		"fake without scenario": "clusters:\n  - name: a\n    backend: fake\n",
 		"fake with kube field":  "clusters:\n  - name: a\n    backend: fake\n    scenario: default\n    kubeconfigContext: x\n",
+		"fake with prometheus":  "clusters:\n  - name: a\n    backend: fake\n    scenario: default\n    prometheus: {url: http://p:9090}\n",
+		"bad prometheus url":    "clusters:\n  - name: a\n    backend: kube\n    prometheus: {url: p:9090}\n",
 		"kube with scenario":    "clusters:\n  - name: a\n    backend: kube\n    scenario: default\n",
 	}
 	for name, data := range bad {

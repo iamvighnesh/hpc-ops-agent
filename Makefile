@@ -1,4 +1,4 @@
-# Local development clusters and end-to-end tests. Needs Docker, kind and kubectl.
+# Local development clusters and end-to-end tests. Needs Docker, kind, kubectl and Helm.
 
 .PHONY: up down e2e dev app app-test
 
