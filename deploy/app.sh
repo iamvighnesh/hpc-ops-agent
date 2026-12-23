@@ -43,6 +43,12 @@ if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
   model=(--set model.apiKeySecret.name=hpc-ops-model)
 fi
 
+# up.sh installs Prometheus only in clusters whose scenario has GPU metrics.
+metrics=()
+if kubectl -n hpc-ops-metrics get service prometheus >/dev/null 2>&1; then
+  metrics=(--set "clusters[0].prometheus.url=http://prometheus.hpc-ops-metrics.svc:9090")
+fi
+
 log "installing the chart"
 # The podAnnotation changes on every run, so a rebuilt image under the same tag is picked up.
 helm upgrade --install "$RELEASE" "$ROOT/deploy/chart" \
@@ -50,5 +56,6 @@ helm upgrade --install "$RELEASE" "$ROOT/deploy/chart" \
   --set image.repository=hpc-ops-agent --set image.tag=kind --set image.pullPolicy=Never \
   --set "clusters[0].name=$CONTEXT" --set "clusters[0].backend=kube" \
   --set-string "podAnnotations.deployed-at=$(date +%s)" \
+  ${metrics[@]+"${metrics[@]}"} \
   ${model[@]+"${model[@]}"}
 kubectl -n "$NAMESPACE" rollout status "deployment/$RELEASE" --timeout=180s

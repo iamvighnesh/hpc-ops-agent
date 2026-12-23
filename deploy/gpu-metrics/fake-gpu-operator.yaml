@@ -1,0 +1,18 @@
+# Values for Run:ai's fake-gpu-operator, which plays NVIDIA's dcgm-exporter for the
+# simulated nodes. Only what turns pods into metrics is needed: nodes.yaml already gives the
+# KWOK nodes their GPUs, and nothing in these clusters uses MIG or a runtime class.
+devicePlugin:
+  enabled: false
+kwokGpuDevicePlugin:
+  enabled: false
+migFaker:
+  enabled: false
+runtimeClass:
+  enabled: false
+# Nodes labelled run.ai/simulated-gpu-node-pool: default.
+topology:
+  nodePools:
+    default:
+      gpuProduct: NVIDIA-H100-80GB-HBM3
+      gpuCount: 8
+      gpuMemory: 81920

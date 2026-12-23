@@ -2,10 +2,12 @@ package tools_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 )
 
@@ -41,6 +43,36 @@ func TestGetGPUUtilization(t *testing.T) {
 		if want := w.Workload == "eval-e"; w.Underutilized != want {
 			t.Errorf("%s underutilized = %v, want %v", w.Workload, w.Underutilized, want)
 		}
+	}
+}
+
+// partlyMeasured serves one workload with metrics and one without.
+type partlyMeasured struct{ backend.Backend }
+
+func (partlyMeasured) GPUUsage(context.Context) ([]backend.GPUUsage, error) {
+	return []backend.GPUUsage{
+		{Namespace: "team-ml", Workload: "train", Pool: "gpu-spot", GPUs: 4, AvgUtilPercent: 100.0 / 3, AvgMemoryUsedPercent: 50},
+		{Namespace: "team-ml", Workload: "new", Pool: "gpu-spot", GPUs: 8, Unmeasured: true},
+	}, nil
+}
+
+func TestGetGPUUtilizationKeepsUnmeasuredGPUsApart(t *testing.T) {
+	session := connect(t, partlyMeasured{defaultBackend(t)})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_gpu_utilization", Arguments: withCluster(nil)})
+	if err != nil || res.IsError {
+		t.Fatalf("CallTool err %v, IsError %v", err, res != nil && res.IsError)
+	}
+	got := decode[tools.GPUUtilizationOutput](t, res)
+	if got.AllocatedGPUs != 4 || got.AvgUtilPercent != 33.33 || got.IdleGPUEquivalents != 2.67 {
+		t.Errorf("totals = %d gpus, %v%%, %v idle; want only the measured 4, 33.33, 2.67",
+			got.AllocatedGPUs, got.AvgUtilPercent, got.IdleGPUEquivalents)
+	}
+	if len(got.Workloads) != 1 || got.Workloads[0].AvgUtilPercent != 33.33 {
+		t.Errorf("workloads = %+v, want only train at 33.33%%", got.Workloads)
+	}
+	want := []tools.UnmeasuredGPUs{{Namespace: "team-ml", Workload: "new", Pool: "gpu-spot", GPUs: 8}}
+	if !slices.Equal(got.Unmeasured, want) {
+		t.Errorf("unmeasured = %+v, want %+v", got.Unmeasured, want)
 	}
 }
 

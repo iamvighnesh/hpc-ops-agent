@@ -4,8 +4,8 @@ description: Read-only AI agent for Kubernetes HPC and GPU clusters (API, web UI
 type: application
 # One number for the whole release: both lines match the version in agent/pyproject.toml, and
 # deploy/chart-test.sh checks it. appVersion is the default image tag.
-version: 0.14.0
-appVersion: "0.14.0"
+version: 0.15.0
+appVersion: "0.15.0"
 home: https://github.com/iamvighnesh/hpc-ops-agent
 sources:
   - https://github.com/iamvighnesh/hpc-ops-agent

@@ -91,11 +91,11 @@ curl -N localhost:8000/api/ask -H 'content-type: application/json' \
 
 ### Local cluster
 
-`make up` creates two kind clusters. No GPUs are needed: KWOK marks pods on its simulated nodes Running without starting containers. Prerequisites: Docker, [kind](https://kind.sigs.k8s.io/) and kubectl.
+`make up` creates two kind clusters. No GPUs are needed: KWOK marks pods on its simulated nodes Running without starting containers. Prerequisites: Docker, [kind](https://kind.sigs.k8s.io/), kubectl and Helm.
 
 | Cluster | kubectl context | Mirrors | What it holds |
 |---|---|---|---|
-| `hpc-ops` | `kind-hpc-ops` | default scenario | Two real system nodes, ten simulated GPU nodes in the `gpu-ondemand` and `gpu-spot` pools with `gpu-spot-6` never Ready, Kueue with the `gpu-training` and `gpu-inference` ClusterQueues, and Jobs that Kueue admits or leaves pending as in the scenario |
+| `hpc-ops` | `kind-hpc-ops` | default scenario | Two real system nodes, ten simulated GPU nodes in the `gpu-ondemand` and `gpu-spot` pools with `gpu-spot-6` never Ready, Kueue with the `gpu-training` and `gpu-inference` ClusterQueues, Jobs that Kueue admits or leaves pending as in the scenario, and Prometheus with fake GPU metrics |
 | `hpc-ops-dev` | `kind-hpc-ops-dev` | quiet scenario | Two real system nodes, two simulated on-demand GPU nodes, the `dev` ClusterQueue with 16 GPUs of quota and two admitted Jobs; nothing pending |
 
 ```bash
@@ -115,16 +115,19 @@ To ask the agent about these clusters instead of the embedded scenarios, pass `m
 ```bash
 (cd mcp-server && go build -o bin/hpc-ops-mcp ./cmd/server)
 export HPC_OPS_MCP_SERVER="$PWD/mcp-server/bin/hpc-ops-mcp"
+kubectl --context kind-hpc-ops -n hpc-ops-metrics port-forward svc/prometheus 9091:9090 >/dev/null &
 cd agent
 uv run hpc-ops ask "Why is rl-sweep-1 still pending?" --clusters ../mcp-server/fleet.kind.yaml --cluster kind-hpc-ops
 uv run hpc-ops serve --clusters ../mcp-server/fleet.kind.yaml
 ```
 
-Cost, GPU utilisation and spot eviction tools return an error on this backend, so answers that need them say the data is not available. `serve` runs the API that the [web UI](web/README.md) uses, for both clusters.
+Cost and spot eviction tools return an error on this backend, so answers that need them say the data is not available. `serve` runs the API that the [web UI](web/README.md) uses, for both clusters.
 
-The sweep skips those three tools on these clusters, so their cards list them as not covered.
+The sweep skips those two tools on these clusters, so their cards list them as not covered.
 
-`make dev` does all of the above in one command: it runs `make up`, builds the MCP server, starts `hpc-ops serve` with `fleet.kind.yaml` in the background, waits for the API to answer, and runs the web UI in the foreground. Ctrl+C stops both. It also needs Go, uv and npm, and model credentials (`ant auth login` or `ANTHROPIC_API_KEY`). `bash deploy/dev.sh mcp-server/fleet.example.yaml` runs the same stack against the five simulated clusters, with no Docker or kind. Run records go to `agent/runs/runs.jsonl`. With `make dev DB=postgres` they go to a PostgreSQL container instead, and with `make dev DB=cnpg` to PostgreSQL run by the CloudNativePG operator in the `hpc-ops` kind cluster ([docs/postgres-hosting.md](docs/postgres-hosting.md)).
+GPU utilisation comes from Prometheus, for clusters whose entry in the clusters file has a `prometheus` setting ([docs/deployment.md](docs/deployment.md#gpu-utilisation)). On `hpc-ops`, Run:ai's [fake-gpu-operator](https://github.com/run-ai/fake-gpu-operator) publishes the default scenario's numbers under the metric names that NVIDIA's dcgm-exporter had before version 4.9, so the queries are real and the numbers are not. The numbers come from annotations on the jobs in `deploy/cluster/jobs/admitted`. `hpc-ops-dev` has no Prometheus, so GPU utilisation is not covered there.
+
+`make dev` does all of the above in one command: it runs `make up`, forwards Prometheus to port 9091, builds the MCP server, starts `hpc-ops serve` with `fleet.kind.yaml` in the background, waits for the API to answer, and runs the web UI in the foreground. Ctrl+C stops them all. It also needs Go, uv and npm, and model credentials (`ant auth login` or `ANTHROPIC_API_KEY`). `bash deploy/dev.sh mcp-server/fleet.example.yaml` runs the same stack against the five simulated clusters, with no Docker or kind. Run records go to `agent/runs/runs.jsonl`. With `make dev DB=postgres` they go to a PostgreSQL container instead, and with `make dev DB=cnpg` to PostgreSQL run by the CloudNativePG operator in the `hpc-ops` kind cluster ([docs/postgres-hosting.md](docs/postgres-hosting.md)).
 
 ## Deployment
 

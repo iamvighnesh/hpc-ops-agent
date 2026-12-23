@@ -11,3 +11,17 @@ clusters:
   - name: kind-hpc-ops
     backend: kube
     kubeconfigContext: kind-hpc-ops
+  # A real cluster with GPU metrics: dcgm-exporter scraped by any server that
+  # speaks the Prometheus HTTP API. Leave prometheus out and only the GPU
+  # utilisation tool is unavailable.
+  # - name: train-uksouth
+  #   backend: kube
+  #   kubeconfigContext: train-uksouth
+  #   poolLabel: kubernetes.azure.com/agentpool
+  #   prometheus:
+  #     url: https://prometheus.example.com
+  #     # Optional: a file with a bearer token, read again for every query.
+  #     tokenFile: /etc/hpc-ops/prometheus-tokens/train-uksouth
+  #     # Optional: picks one cluster out of a server that holds several.
+  #     labels:
+  #       cluster: train-uksouth

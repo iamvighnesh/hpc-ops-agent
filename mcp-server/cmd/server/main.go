@@ -18,6 +18,7 @@ import (
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/kube"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/prom"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/telemetry"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/scenarios"
@@ -140,7 +141,7 @@ func registryFromFile(path, allow string) (*clusters.Registry, error) {
 		if e.Backend == "fake" {
 			b, err = fakeBackend(e.Scenario)
 		} else {
-			b, err = kube.NewFromKubeconfig(e.Kubeconfig, e.KubeconfigContext, kube.Options{ClusterName: e.Name, PoolLabel: e.PoolLabel})
+			b, err = kubeBackend(e)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("cluster %q: %w", e.Name, err)
@@ -148,6 +149,18 @@ func registryFromFile(path, allow string) (*clusters.Registry, error) {
 		cs = append(cs, clusters.Cluster{Info: e.Info(), Backend: b})
 	}
 	return clusters.NewRegistry(cs...)
+}
+
+func kubeBackend(e clusters.Entry) (backend.Backend, error) {
+	opts := kube.Options{ClusterName: e.Name, PoolLabel: e.PoolLabel}
+	if e.Prometheus != nil {
+		client, err := prom.New(*e.Prometheus)
+		if err != nil {
+			return nil, err
+		}
+		opts.Prometheus = client
+	}
+	return kube.NewFromKubeconfig(e.Kubeconfig, e.KubeconfigContext, opts)
 }
 
 func fakeBackend(scenario string) (backend.Backend, error) {

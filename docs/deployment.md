@@ -10,6 +10,7 @@ flowchart LR
         A[API and web UI] -->|stdio| M[MCP server]
     end
     M -->|list only| K[Kubernetes API]
+    M -->|PromQL| G[Prometheus]
     A --> D[(PostgreSQL)]
     A --> L[Anthropic API]
     A --> P[OIDC provider]
@@ -17,7 +18,7 @@ flowchart LR
 
 ## Try it on kind
 
-`make up` creates the local clusters. `make app` then builds the image, loads it into the `hpc-ops` cluster and installs the chart, and `make app-test` checks the result. Prerequisites on top of `make up`: Helm.
+`make up` creates the local clusters. `make app` then builds the image, loads it into the `hpc-ops` cluster and installs the chart, and `make app-test` checks the result.
 
 ```bash
 make up
@@ -134,7 +135,7 @@ GitHub creates each new package as private. After the first release, both packag
 
 - **In the cluster:** its ClusterRole has one verb, `list`, on nodes, pods, and Kueue's ClusterQueues, LocalQueues, ResourceFlavors and Workloads. It cannot read Secrets, use `exec`, or change anything. Pod specs can hold plain-text environment values, and the role can list those specs, although no tool returns them.
 - **On the node:** it runs as user 65532 with a read-only root file system, no Linux capabilities, no privilege escalation and the default seccomp profile, which is meant to fit the `restricted` Pod Security Standard.
-- **On the network:** it needs outbound HTTPS to `api.anthropic.com` and the identity provider, and access to PostgreSQL and the Kubernetes API. The chart ships no NetworkPolicy, because the right one depends on the cluster's network plugin.
+- **On the network:** it needs outbound HTTPS to `api.anthropic.com` and the identity provider, and access to PostgreSQL, the Kubernetes API and, for GPU utilisation, Prometheus. The chart ships no NetworkPolicy, because the right one depends on the cluster's network plugin.
 
 `rbac.create: false` leaves the role out when RBAC is managed elsewhere.
 
@@ -158,6 +159,41 @@ clusters:
 
 Those kubeconfigs should hold a service account token with the same `list` permissions. Ones that call a login plugin, such as `kubelogin` or `aws`, do not work, because the image does not contain those tools.
 
+## GPU utilisation
+
+`get_gpu_utilization` reads NVIDIA [dcgm-exporter](https://github.com/NVIDIA/dcgm-exporter) metrics from any server that speaks the Prometheus HTTP API. The setting belongs to one cluster, so each cluster can have its own server:
+
+```yaml
+prometheusTokenSecret: hpc-ops-prometheus
+clusters:
+  - name: train-uksouth
+    backend: kube
+    prometheus:
+      url: https://prometheus.example.com
+      tokenFile: /etc/hpc-ops/prometheus-tokens/train-uksouth
+      labels:
+        cluster: train-uksouth
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `url` | Base URL without `/api/v1`, for example `http://prometheus.monitoring.svc:9090` |
+| `tokenFile` | Optional file with a bearer token, read again for every query. Needs an `https` URL. The chart mounts the Secret named in `prometheusTokenSecret` |
+| `labels` | Optional labels added to every query, for a server that holds several clusters' metrics |
+
+Azure, Google and AWS managed Prometheus expect short-lived cloud credentials. A static token does not work with them for long, so they need a proxy that signs in and adds the credentials, with `url` pointing at the proxy.
+
+How the numbers come about:
+
+- **Which workloads:** every pod that holds GPUs now, from the Kubernetes API. Pods are grouped under the same job names that the job queue tool uses.
+- **Utilisation:** the average over the last hour, or since the pod started. DCGM counts a GPU as busy while any kernel runs on it, so a high figure does not prove that the GPU is well used, but a low one does show waste.
+- **Memory:** used as a share of used plus free.
+- **Metric names:** dcgm-exporter 4.9 renamed its default metrics (`DCGM_FI_DEV_GPU_UTIL` became `DCGM_FI_DEV_GPU_UTIL_RATIO`, for example). Both sets work, also side by side during an upgrade.
+- **Pod labels:** `exported_namespace` and `exported_pod`, or `namespace` and `pod` when the scrape config sets `honor_labels`. The exporter must have its Kubernetes pod mapping on.
+- **No metrics:** GPUs that are held but have no metrics are listed as `unmeasured` and left out of the totals. They are never reported as idle.
+
+Not covered: GPUs split with MIG, which report no utilisation through these metrics and show up as `unmeasured`, and GPUs that several pods share. A job that has just started can look underutilised while it loads its data.
+
 ## Run records and replicas
 
 | Setup | What happens to runs |
@@ -171,7 +207,7 @@ A replaced pod gets `terminationGracePeriodSeconds` (120 by default) to finish r
 
 ## Known gaps
 
-- Cost, GPU utilisation and spot eviction history are not available from real clusters yet. The fleet view lists them as not covered, and answers that need them say so.
+- Cost and spot eviction history are not available from real clusters yet. The fleet view lists them as not covered, and answers that need them say so.
 - The published image and chart are not signed.
 - An Ingress controller may cut a long answer short. The API sends a keep-alive comment while a question runs and asks nginx not to buffer, but a controller with a hard limit on request time needs that limit raised.
 
@@ -184,5 +220,7 @@ A replaced pod gets `terminationGracePeriodSeconds` (120 by default) to finish r
 | Pod log: "cannot read ... openid-configuration" | Wrong `auth.issuer`, or no outbound HTTPS to the identity provider |
 | Pod log: "cannot reach PostgreSQL database" | Wrong host, password or CA, or a network rule in between |
 | Fleet card is `unknown` | A tool failed. For "forbidden", check the ClusterRoleBinding; without Kueue in the cluster, the queue tool fails |
+| GPU utilisation fails with "no DCGM GPU metrics" | Prometheus does not scrape dcgm-exporter, or `prometheus.labels` matches nothing |
+| Every workload is listed as `unmeasured` | The metrics name no pods, or different ones; see [GPU utilisation](#gpu-utilisation) |
 | Questions end with "no Anthropic credentials" | `model.apiKeySecret` is not set |
 | Service has no endpoints | The pod is not ready; `kubectl describe pod` shows the failing probe |

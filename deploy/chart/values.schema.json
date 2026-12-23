@@ -93,6 +93,28 @@
           },
           "poolLabel": {
             "type": "string"
+          },
+          "prometheus": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "pattern": "^https?://"
+              },
+              "tokenFile": {
+                "type": "string"
+              },
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "url"
+            ]
           }
         },
         "required": [
@@ -102,6 +124,9 @@
       }
     },
     "kubeconfigSecret": {
+      "type": "string"
+    },
+    "prometheusTokenSecret": {
       "type": "string"
     },
     "auth": {

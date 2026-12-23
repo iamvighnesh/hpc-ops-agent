@@ -3,6 +3,8 @@
 # Pools mirror the default scenario in mcp-server/scenarios/default.yaml.
 # gpu-spot-6 has no kwok.x-k8s.io/node annotation, so KWOK does not manage
 # it: it never reports Ready, like a spot node that has stopped responding.
+# run.ai/simulated-gpu-node-pool makes fake-gpu-operator report GPU metrics for
+# a node.
 ---
 apiVersion: v1
 kind: Node
@@ -13,6 +15,7 @@ metadata:
     node.alpha.kubernetes.io/ttl: "0"
   labels:
     type: kwok
+    run.ai/simulated-gpu-node-pool: default
     karpenter.sh/nodepool: gpu-ondemand
     karpenter.sh/capacity-type: on-demand
     node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
@@ -38,6 +41,7 @@ metadata:
     node.alpha.kubernetes.io/ttl: "0"
   labels:
     type: kwok
+    run.ai/simulated-gpu-node-pool: default
     karpenter.sh/nodepool: gpu-ondemand
     karpenter.sh/capacity-type: on-demand
     node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
@@ -63,6 +67,7 @@ metadata:
     node.alpha.kubernetes.io/ttl: "0"
   labels:
     type: kwok
+    run.ai/simulated-gpu-node-pool: default
     karpenter.sh/nodepool: gpu-ondemand
     karpenter.sh/capacity-type: on-demand
     node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
@@ -88,6 +93,7 @@ metadata:
     node.alpha.kubernetes.io/ttl: "0"
   labels:
     type: kwok
+    run.ai/simulated-gpu-node-pool: default
     karpenter.sh/nodepool: gpu-ondemand
     karpenter.sh/capacity-type: on-demand
     node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
@@ -113,6 +119,7 @@ metadata:
     node.alpha.kubernetes.io/ttl: "0"
   labels:
     type: kwok
+    run.ai/simulated-gpu-node-pool: default
     karpenter.sh/nodepool: gpu-spot
     karpenter.sh/capacity-type: spot
     node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
@@ -138,6 +145,7 @@ metadata:
     node.alpha.kubernetes.io/ttl: "0"
   labels:
     type: kwok
+    run.ai/simulated-gpu-node-pool: default
     karpenter.sh/nodepool: gpu-spot
     karpenter.sh/capacity-type: spot
     node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
@@ -163,6 +171,7 @@ metadata:
     node.alpha.kubernetes.io/ttl: "0"
   labels:
     type: kwok
+    run.ai/simulated-gpu-node-pool: default
     karpenter.sh/nodepool: gpu-spot
     karpenter.sh/capacity-type: spot
     node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
@@ -188,6 +197,7 @@ metadata:
     node.alpha.kubernetes.io/ttl: "0"
   labels:
     type: kwok
+    run.ai/simulated-gpu-node-pool: default
     karpenter.sh/nodepool: gpu-spot
     karpenter.sh/capacity-type: spot
     node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5
@@ -213,6 +223,7 @@ metadata:
     node.alpha.kubernetes.io/ttl: "0"
   labels:
     type: kwok
+    run.ai/simulated-gpu-node-pool: default
     karpenter.sh/nodepool: gpu-spot
     karpenter.sh/capacity-type: spot
     node.kubernetes.io/instance-type: Standard_ND96isr_H100_v5

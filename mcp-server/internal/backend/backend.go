@@ -86,7 +86,8 @@ type Backend interface {
 	Workloads(ctx context.Context) ([]Workload, error)
 	// CostAllocations returns daily allocations dated in [from, to).
 	CostAllocations(ctx context.Context, from, to time.Time) ([]CostAllocation, error)
-	// GPUUsage returns each workload's average GPU use over the last hour.
+	// GPUUsage returns the average GPU use over the last hour of each workload
+	// that holds GPUs now.
 	GPUUsage(ctx context.Context) ([]GPUUsage, error)
 }
 
@@ -205,10 +206,13 @@ const GPUUsageWindow = time.Hour
 // GPUUsage is one workload's average GPU use, from NVIDIA DCGM exporter
 // metrics in Prometheus: GPU utilisation and framebuffer memory used.
 type GPUUsage struct {
-	Namespace            string  `json:"namespace"`
-	Workload             string  `json:"workload"`
-	Pool                 string  `json:"pool"`
-	GPUs                 int     `json:"gpus"`
+	Namespace string `json:"namespace"`
+	Workload  string `json:"workload"`
+	Pool      string `json:"pool"`
+	GPUs      int    `json:"gpus"`
+	// Unmeasured marks GPUs that are held but have no metrics. Their averages
+	// are zero and mean nothing: the GPUs may be busy.
+	Unmeasured           bool    `json:"unmeasured,omitempty"`
 	AvgUtilPercent       float64 `json:"avgUtilPercent"`
 	AvgMemoryUsedPercent float64 `json:"avgMemoryUsedPercent"`
 }
