@@ -19,7 +19,12 @@ from hpc_ops.messages import ToolCall, Usage
 from hpc_ops.model import ModelClient
 from hpc_ops.run_record import Mode, RunSettings, build_record, current_provenance
 from hpc_ops.runs import RunStore
-from hpc_ops.subagents import MULTI_AGENT_PROMPTS, SubAgentObserver, run_multi_agent
+from hpc_ops.subagents import (
+    MULTI_AGENT_PROMPTS,
+    SubAgentObserver,
+    SubAgentStartObserver,
+    run_multi_agent,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +63,7 @@ async def ask(
     run_id: str | None = None,
     clusters: Sequence[str] | None = None,
     user: str | None = None,
+    on_tool_start: SubAgentStartObserver | None = None,
 ) -> AskOutcome:
     """Answer a question and append the run to the record file.
 
@@ -86,6 +92,7 @@ async def ask(
                 max_turns=settings.max_turns,
                 on_tool_call=on_tool_call,
                 run_id=run_id,
+                on_tool_start=on_tool_start,
             )
             result, subagents, usage = multi.result, multi.subagents, multi.usage
             prompts = MULTI_AGENT_PROMPTS
@@ -102,6 +109,11 @@ async def ask(
                 max_turns=settings.max_turns,
                 on_tool_call=observe,
                 run_id=run_id,
+                on_tool_start=(
+                    None
+                    if on_tool_start is None
+                    else lambda call: on_tool_start(telemetry.AGENT_NAME, call)
+                ),
             )
             subagents, usage = (), result.usage
             prompts = SYSTEM_PROMPT

@@ -1,9 +1,15 @@
+import fcntl
 import json
+import os
+import stat
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from hpc_ops.run_record import append_record
 from hpc_ops.runs import JsonlRunStore, tool_calls
 
 
@@ -41,6 +47,60 @@ async def test_skips_lines_that_are_not_runs_and_rereads_a_changed_file(tmp_path
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(_run(2, "q2")) + "\n")
     assert [r["question"] for r in (await runs.page())["runs"]] == ["q2", "q1"]
+
+
+@pytest.mark.anyio
+async def test_erase_rewrites_the_file_keeping_lines_it_cannot_read(tmp_path: Path) -> None:
+    mine = _run(1, "q1", userId="a" * 32)
+    theirs = _run(2, "q2", userId="b" * 32)
+    path = _write(tmp_path / "runs.jsonl", mine, "not json", theirs, _run(3, "q3", userId="a" * 32))
+    path.chmod(0o640)
+    runs = JsonlRunStore(path)
+    assert len(runs.records()) == 3
+
+    assert await runs.erase("a" * 32) == 2
+
+    assert path.read_text(encoding="utf-8") == "not json\n" + json.dumps(theirs) + "\n"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    assert [r["question"] for r in (await runs.page())["runs"]] == ["q2"]
+    assert list(tmp_path.iterdir()) == [path]  # no temporary file left behind
+
+
+@pytest.mark.anyio
+async def test_a_run_appended_while_erase_rewrites_the_file_is_kept(tmp_path: Path) -> None:
+    path = _write(tmp_path / "runs.jsonl", _run(1, "q1", userId="a" * 32))
+    runs = JsonlRunStore(path)
+    appended = threading.Event()
+
+    def append_later() -> None:
+        append_record(path, _run(2, "q2"))  # blocks on erase's lock, then sees the new file
+        appended.set()
+
+    with path.open("r") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        writer = threading.Thread(target=append_later)
+        writer.start()
+        time.sleep(0.1)
+        assert not appended.is_set()
+        # Swap the file as erase does, then let the writer go.
+        new = tmp_path / "new.jsonl"
+        new.write_text("", encoding="utf-8")
+        os.replace(new, path)
+    writer.join(2)
+
+    assert appended.is_set()
+    assert [r["question"] for r in runs.records()] == ["q2"]
+
+
+@pytest.mark.anyio
+async def test_erase_without_matches_or_without_a_file_changes_nothing(tmp_path: Path) -> None:
+    assert await JsonlRunStore(tmp_path / "missing.jsonl").erase("a" * 32) == 0
+    assert not (tmp_path / "missing.jsonl").exists()
+
+    path = _write(tmp_path / "runs.jsonl", _run(1, "q1", userId="b" * 32))
+    before = path.stat()
+    assert await JsonlRunStore(path).erase("a" * 32) == 0
+    assert path.stat().st_ino == before.st_ino  # not rewritten
 
 
 def test_detail_pairs_each_tool_call_with_its_result() -> None:

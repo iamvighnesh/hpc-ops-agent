@@ -22,6 +22,7 @@ export function runFromRecord(detail: RunDetail): Run {
       isError: tool.isError !== false,
       output: tool.isError === null ? "No result was recorded: the run ended before this call returned." : tool.output,
     })),
+    running: [],
     answer:
       detail.answer === null
         ? null

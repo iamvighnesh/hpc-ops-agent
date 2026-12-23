@@ -168,6 +168,7 @@ class Tools(Protocol):
 
 
 type ToolObserver = Callable[[ToolCall, ToolOutput], None]
+type ToolStartObserver = Callable[[ToolCall], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,8 +197,11 @@ async def run_agent(
     on_tool_call: ToolObserver | None = None,
     run_id: str | None = None,
     agent_name: str = telemetry.AGENT_NAME,
+    on_tool_start: ToolStartObserver | None = None,
 ) -> AgentResult:
     """Run the agent until the model answers, stops, or max_turns model calls are used.
+
+    on_tool_start sees each tool call as it begins, on_tool_call as it ends.
 
     The run is traced as one invoke_agent span named after agent_name; run_id, if given,
     becomes its gen_ai.conversation.id so a trace can be matched to its run record.
@@ -214,7 +218,7 @@ async def run_agent(
     ) as span:
         if run_id is not None:
             span.set_attribute(telemetry.CONVERSATION_ID, run_id)
-        result = await _loop(question, model, tools, max_turns, system, on_tool_call)
+        result = await _loop(question, model, tools, max_turns, system, on_tool_call, on_tool_start)
         usage = result.usage
         span.set_attributes(
             {
@@ -234,6 +238,7 @@ async def _loop(
     max_turns: int,
     system: str,
     on_tool_call: ToolObserver | None,
+    on_tool_start: ToolStartObserver | None = None,
 ) -> AgentResult:
     specs: Sequence[ToolSpec] = await tools.list_tools()
     messages: list[Message] = [UserMessage(question)]
@@ -245,6 +250,9 @@ async def _loop(
         if reply.stop == "tool_use" and reply.tool_calls:
             # Every tool is read-only, so the calls of one turn run concurrently.
             # Results keep the model's order; the observer sees each call as it ends.
+            if on_tool_start is not None:
+                for call in reply.tool_calls:
+                    on_tool_start(call)
             outputs = await asyncio.gather(
                 *(_call_and_observe(tools, call, on_tool_call) for call in reply.tool_calls)
             )

@@ -99,3 +99,62 @@ describe("settings", () => {
     expect(localStorage.getItem("hpcops-mode")).toBe("single");
   });
 });
+
+describe("erasing your runs", () => {
+  function stubSignedIn(matching: number) {
+    let left = matching;
+    const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url === "/api/settings") return jsonResponse({ ...settingsFixture(), auth: "oidc", authIssuer: "https://idp.example" });
+      if (url.startsWith("/api/runs/mine") && init.method === "DELETE") {
+        if (url.endsWith("dryRun=true")) return jsonResponse({ erased: 0, matching: left });
+        const erased = left;
+        left = 0;
+        return jsonResponse({ erased, matching: 0 });
+      }
+      if (url === "/api/clusters") return jsonResponse(clustersFixture());
+      return jsonResponse(fleetFixture());
+    });
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  it("is not offered when sign-in is off", async () => {
+    stubApi();
+    render(<App />);
+    await screen.findByRole("region", { name: "Server" });
+    expect(screen.queryByRole("region", { name: "Your runs" })).not.toBeInTheDocument();
+  });
+
+  it("counts your runs, asks to confirm, then erases them with a toast and no Undo", async () => {
+    const user = userEvent.setup();
+    const fetch = stubSignedIn(2);
+    render(<App />);
+    const section = await screen.findByRole("region", { name: "Your runs" });
+    expect(await within(section).findByText("You asked 2 of the recorded runs.")).toBeInTheDocument();
+
+    await user.click(within(section).getByRole("button", { name: "Erase my runs…" }));
+    const confirm = within(section).getByRole("alertdialog", { name: "Erase the 2 runs you asked?" });
+    expect(within(confirm).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(fetch.mock.calls.filter(([url]) => String(url).includes("confirm=erase"))).toHaveLength(0);
+
+    await user.click(within(confirm).getByRole("button", { name: "Erase 2 runs" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Erased 2 runs");
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    expect(fetch.mock.calls.some(([url]) => url === "/api/runs/mine?confirm=erase")).toBe(true);
+    expect(within(section).getByText("You have no recorded runs.")).toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: "Erase my runs…" })).toBeDisabled();
+  });
+
+  it("can be cancelled", async () => {
+    const user = userEvent.setup();
+    const fetch = stubSignedIn(1);
+    render(<App />);
+    const section = await screen.findByRole("region", { name: "Your runs" });
+    await user.click(await within(section).findByRole("button", { name: "Erase my runs…" }));
+    await user.click(within(section).getByRole("button", { name: "Cancel" }));
+
+    expect(within(section).queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(fetch.mock.calls.some(([url]) => String(url).includes("confirm=erase"))).toBe(false);
+  });
+});

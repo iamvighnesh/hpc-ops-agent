@@ -165,19 +165,26 @@ class BarrierTools:
 @pytest.mark.anyio
 async def test_runs_the_tool_calls_of_one_turn_concurrently_and_keeps_their_order() -> None:
     model = FakeModel([tool_turn(QUEUE_CALL, COST_CALL), AssistantMessage("done")])
-    finished: list[str] = []
+    seen: list[str] = []
 
     with anyio.fail_after(2):
         result = await run_agent(
             "q",
             model=model,
             tools=BarrierTools(expected=2),
-            on_tool_call=lambda call, _: finished.append(call.name),
+            on_tool_call=lambda call, _: seen.append(f"end {call.name}"),
+            on_tool_start=lambda call: seen.append(f"start {call.name}"),
         )
 
     assert result.outcome == "answered"
-    # The observer sees calls as they end: the held-back first call ends last.
-    assert finished == ["get_cost_summary", "get_job_queue"]
+    # Starts come in call order before any tool runs; ends come as calls finish, and
+    # the held-back first call ends last.
+    assert seen == [
+        "start get_job_queue",
+        "start get_cost_summary",
+        "end get_cost_summary",
+        "end get_job_queue",
+    ]
     # The model sees results in the order it made the calls.
     tool_results = model.requests[1].messages[-1]
     assert isinstance(tool_results, ToolResultsMessage)

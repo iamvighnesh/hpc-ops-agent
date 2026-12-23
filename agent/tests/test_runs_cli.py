@@ -1,4 +1,4 @@
-"""`hpc-ops runs export` and `hpc-ops runs import`."""
+"""`hpc-ops runs export`, `import` and `erase`."""
 
 import json
 import os
@@ -10,6 +10,7 @@ from psycopg import connect
 
 from hpc_ops.cli import main
 from hpc_ops.postgres_store import DATABASE_URL_ENV
+from hpc_ops.run_record import USER_KEY_FILE_ENV, user_id, user_key
 
 TEST_DATABASE_URL = os.environ.get("HPC_OPS_TEST_DATABASE_URL", "")
 needs_database = pytest.mark.skipif(
@@ -149,3 +150,61 @@ def test_a_refused_record_stops_the_import_and_adds_nothing(
     with connect(empty_database) as conn:
         row = conn.execute("SELECT count(*) FROM runs").fetchone()
     assert row is not None and row[0] == 0
+
+
+ISSUER = "https://login.microsoftonline.com/tenant/v2.0"
+
+
+def test_erase_counts_first_then_deletes_one_persons_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    key = user_key(tmp_path / ".user-key")
+    ada, grace = user_id(key, ISSUER, "ada"), user_id(key, ISSUER, "grace")
+    source = _write(
+        tmp_path / "runs.jsonl", [_run(1, userId=ada), _run(2, userId=grace), _run(3, userId=ada)]
+    )
+    erase = ["runs", "erase", "--record", str(source), "--issuer", ISSUER, "--subject", "ada"]
+
+    assert main(erase) == 0
+    assert "2 runs in" in capsys.readouterr().err
+    assert len(_lines(source.read_text(encoding="utf-8"))) == 3
+
+    assert main([*erase, "--yes"]) == 0
+    assert f"erased 2 runs from {source}" in capsys.readouterr().err
+    assert [r["userId"] for r in _lines(source.read_text(encoding="utf-8"))] == [grace]
+
+
+def test_erase_reads_the_shared_key_file_and_never_creates_a_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = _write(tmp_path / "runs.jsonl", [_run(1, userId="a" * 32)])
+    erase = ["runs", "erase", "--record", str(source), "--issuer", ISSUER, "--subject", "ada"]
+
+    assert main([*erase, "--yes"]) == 2
+    assert "no user-id key file" in capsys.readouterr().err
+    assert not (tmp_path / ".user-key").exists()
+
+    shared = tmp_path / "secret" / "key"
+    shared.parent.mkdir()
+    shared.write_text("ab" * 32, encoding="utf-8")
+    monkeypatch.setenv(USER_KEY_FILE_ENV, str(shared))
+    _write(source, [_run(1, userId=user_id(bytes.fromhex("ab" * 32), ISSUER, "ada"))])
+    assert main([*erase, "--yes"]) == 0
+    assert "erased 1 runs" in capsys.readouterr().err
+
+
+@needs_database
+def test_erase_deletes_from_the_database(
+    tmp_path: Path, empty_database: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    key = user_key(tmp_path / ".user-key")
+    ada = user_id(key, ISSUER, "ada")
+    source = _write(tmp_path / "runs.jsonl", [_run(1, userId=ada), _run(2, userId="b" * 32)])
+    assert main(["runs", "import", str(source)]) == 0
+    erase = ["runs", "erase", "--record", str(source), "--issuer", ISSUER, "--subject", "ada"]
+
+    assert main([*erase, "--yes"]) == 0
+
+    assert "erased 1 runs" in capsys.readouterr().err
+    with connect(empty_database) as conn:
+        assert conn.execute("SELECT count(*) FROM runs").fetchone() == (1,)

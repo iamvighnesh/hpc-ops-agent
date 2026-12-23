@@ -120,6 +120,40 @@ async def test_reads_one_run_back_with_its_answer(store: RunStore) -> None:
 
 
 @pytest.mark.anyio
+async def test_lists_only_one_persons_runs_when_asked(store: RunStore) -> None:
+    for n in range(1, 6):
+        await store.append(_run(n, f"q{n}", userId=("a" if n % 2 else "b") * 32))
+    await store.append(_run(6, "q6 no sign-in"))
+
+    first = await store.page(limit=2, user="a" * 32)
+    assert [r["question"] for r in first["runs"]] == ["q5", "q3"]
+    rest = await store.page(limit=2, before=first["next"], user="a" * 32)
+    assert [r["question"] for r in rest["runs"]] == ["q1"]
+    assert rest["next"] is None
+    assert [r["question"] for r in (await store.page("q4", user="b" * 32))["runs"]] == ["q4"]
+    assert (await store.page("q4", user="a" * 32))["runs"] == []
+    assert len((await store.page())["runs"]) == 6
+
+
+@pytest.mark.anyio
+async def test_erase_deletes_only_that_persons_runs(store: RunStore) -> None:
+    await store.append(_run(1, "mine", userId="a" * 32))
+    await store.append(_run(2, "theirs", userId="b" * 32))
+    await store.append(_run(3, "mine again", userId="a" * 32))
+    await store.append(_run(4, "no sign-in"))
+
+    assert await store.erase("a" * 32, dry_run=True) == 2
+    assert len((await store.page())["runs"]) == 4
+
+    assert await store.erase("a" * 32) == 2
+    assert [r["question"] for r in (await store.page())["runs"]] == ["no sign-in", "theirs"]
+    assert await store.get(_id(1)) is None
+    assert await store.erase("a" * 32) == 0
+    await store.append(_run(5, "after erase", userId="a" * 32))
+    assert [r["question"] for r in (await store.page(user="a" * 32))["runs"]] == ["after erase"]
+
+
+@pytest.mark.anyio
 async def test_a_run_says_whether_the_viewer_asked_it(store: RunStore) -> None:
     await store.append(_run(1, "mine", userId="a" * 32))
     await store.append(_run(2, "theirs", userId="b" * 32))

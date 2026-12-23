@@ -201,3 +201,46 @@ describe("chat helpers", () => {
     expect(whenText(null, now)).toBe("Unknown");
   });
 });
+
+describe("mine filter", () => {
+  const ACCOUNT = { user: { name: "Ada", username: "ada@example.com" }, signOut: () => {} };
+
+  beforeEach(() => sessionStorage.clear());
+
+  it("is hidden when sign-in is off", async () => {
+    stubApi();
+    render(<App />);
+    await screen.findByRole("table");
+    expect(screen.queryByRole("button", { name: "Mine" })).not.toBeInTheDocument();
+  });
+
+  it("keeps only your own runs and stays on for the tab", async () => {
+    const user = userEvent.setup();
+    const fetch = stubApi((params) =>
+      jsonResponse(params.get("mine") === "true" ? { runs: runsFixture().runs.slice(0, 1), next: null } : runsFixture()),
+    );
+    const { unmount } = render(<App account={ACCOUNT} />);
+    await screen.findByRole("table");
+    const mine = screen.getByRole("button", { name: "Mine" });
+    expect(mine).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(mine);
+
+    expect(mine).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2));
+    expect(runsCalls(fetch).at(-1)).toBe("/api/runs?mine=true");
+    unmount();
+
+    render(<App account={ACCOUNT} />);
+    expect(await screen.findByRole("button", { name: "Mine" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says when you have no chats of your own", async () => {
+    const user = userEvent.setup();
+    stubApi((params) => jsonResponse(params.get("mine") === "true" ? { runs: [], next: null } : runsFixture()));
+    render(<App account={ACCOUNT} />);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Mine" }));
+    expect(await screen.findByText(/You have not asked anything while signed in yet/)).toBeInTheDocument();
+  });
+});

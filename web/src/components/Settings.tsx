@@ -1,6 +1,7 @@
 import type { Mode, ServerInfo } from "../api";
 import type { ClustersState } from "../useClusters";
 import { useServerInfo } from "../useServerInfo";
+import { EraseRuns } from "./EraseRuns";
 import { ModeIcon } from "./ModeIcon";
 import styles from "./Settings.module.css";
 
@@ -17,15 +18,20 @@ const MODES: { mode: Mode; title: string; text: string }[] = [
   },
 ];
 
-/** The agent mode for new questions (this browser), and what the server runs with (read only). */
+/**
+ * The agent mode for new questions (this browser), erasing your own runs (with sign-in),
+ * and what the server runs with (read only).
+ */
 export function Settings({
   mode,
   onMode,
   clusters,
+  onErased,
 }: {
   mode: Mode;
   onMode: (mode: Mode) => void;
   clusters: ClustersState;
+  onErased: (count: number) => void;
 }) {
   const server = useServerInfo();
 
@@ -57,6 +63,9 @@ export function Settings({
           ))}
         </div>
       </section>
+
+      {/* Runs carry a userId only with sign-in on, and there are runs only with recording on. */}
+      {server.kind === "ok" && server.info.auth === "oidc" && server.info.recording && <EraseRuns onErased={onErased} />}
 
       <section className={styles.panel} aria-labelledby="settings-server">
         <h2 id="settings-server">Server</h2>

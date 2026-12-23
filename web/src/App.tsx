@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { AskRequest, AttentionItem } from "./api";
 import { AskView } from "./components/AskView";
 import type { Account } from "./components/AuthGate";
 import { ChatsList, ChatView } from "./components/Chats";
 import { ClusterScope } from "./components/ClusterScope";
+import { CommandPalette, type PaletteActions } from "./components/CommandPalette";
 import { Header } from "./components/Header";
 import { Settings } from "./components/Settings";
 import { Home } from "./components/Home";
 import { Toast } from "./components/Toast";
 import { useMode } from "./mode";
-import { hrefFor, useRoute } from "./route";
+import { chatHref, hrefFor, useRoute } from "./route";
 import { type Scope, scopeLabel } from "./scope";
 import { useTheme } from "./theme";
 import { useAsk } from "./useAsk";
@@ -29,11 +30,61 @@ export function App({ account = null }: { account?: Account | null }) {
   const [scope, setScope] = useState<Scope>(null);
   const [picking, setPicking] = useState(false);
   // id restarts the toast's timer when a new change replaces one still showing.
-  const [toast, setToast] = useState<{ id: number; message: string; undo: () => void } | null>(null);
-  const showToast = (message: string, undo: () => void) =>
-    setToast((t) => ({ id: (t?.id ?? 0) + 1, message, undo }));
+  const [toast, setToast] = useState<{ id: number; message: string; undo?: () => void } | null>(null);
+  const showToast = useCallback(
+    (message: string, undo?: () => void) => setToast((t) => ({ id: (t?.id ?? 0) + 1, message, undo })),
+    [],
+  );
   const closePicker = useCallback(() => setPicking(false), []);
   const clearToast = useCallback(() => setToast(null), []);
+  const [palette, setPalette] = useState(false);
+  const closePalette = useCallback(() => setPalette(false), []);
+  // A search handed over from the palette; the Chats view starts with it.
+  const [chatsQuery, setChatsQuery] = useState("");
+
+  useEffect(() => {
+    // ⌘K (Ctrl+K off the Mac) opens the palette from any view, and closes it again.
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPalette((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    // The handed-over search applies once; Chats opened later from the nav starts empty.
+    if (view !== "chats") setChatsQuery("");
+  }, [view]);
+
+  const toggleMode = useCallback(() => {
+    const next = mode === "multi" ? "single" : "multi";
+    setMode(next);
+    showToast(`New questions: ${next === "multi" ? "multi-agent" : "single agent"}`, () => setMode(mode));
+  }, [mode, setMode, showToast]);
+
+  const paletteActions = useMemo<PaletteActions>(
+    () => ({
+      openChat: (runId) => {
+        window.location.hash = chatHref(runId);
+      },
+      newQuestion: () => {
+        reset();
+        window.location.hash = hrefFor("home");
+      },
+      chats: (query) => {
+        setChatsQuery(query);
+        window.location.hash = hrefFor("chats");
+      },
+      settings: () => {
+        window.location.hash = hrefFor("settings");
+      },
+      toggleMode,
+    }),
+    [reset, toggleMode],
+  );
 
   const total = clusters.kind === "ok" ? clusters.clusters.length : null;
   const applyScope = (next: Scope) => {
@@ -75,21 +126,26 @@ export function App({ account = null }: { account?: Account | null }) {
           now={now}
           onAsk={askAll}
           onInvestigate={investigate}
-          mode={{
-            mode,
-            onToggle: () => {
-              const next = mode === "multi" ? "single" : "multi";
-              setMode(next);
-              showToast(`New questions: ${next === "multi" ? "multi-agent" : "single agent"}`, () => setMode(mode));
-            },
-          }}
+          mode={{ mode, onToggle: toggleMode }}
           // The picker needs the server's cluster list; until it loads the chip is plain text.
           scope={clusters.kind === "ok" ? { label: scopeLabel(scope, total), onOpen: () => setPicking(true) } : undefined}
         />
       )}
-      {view === "chats" && !chat && <ChatsList key="chats" now={now} />}
+      {view === "chats" && !chat && (
+        <ChatsList key={`chats-${chatsQuery}`} now={now} signedIn={account !== null} initialQuery={chatsQuery} />
+      )}
       {view === "chats" && chat && <ChatView key={chat} runId={chat} theme={theme} onAskAgain={askAgain} />}
-      {view === "settings" && <Settings key="settings" mode={mode} onMode={setMode} clusters={clusters} />}
+      {view === "settings" && (
+        <Settings
+          key="settings"
+          mode={mode}
+          onMode={setMode}
+          clusters={clusters}
+          // Erased runs are deleted, not hidden, so this toast has no Undo.
+          onErased={(count) => showToast(`Erased ${count} ${count === 1 ? "run" : "runs"}`)}
+        />
+      )}
+      {palette && <CommandPalette mode={mode} now={now} actions={paletteActions} onClose={closePalette} />}
       {picking && clusters.kind === "ok" && (
         <ClusterScope
           clusters={clusters.clusters}

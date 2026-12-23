@@ -1,7 +1,8 @@
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 
-import type { ToolEvent } from "../api";
+import type { ToolEvent, ToolStart } from "../api";
 import type { Theme } from "../theme";
+import { runningStatus, toolAction } from "../toolStatus";
 import type { Run } from "../useAsk";
 import { AskBox } from "./AskBox";
 import styles from "./AskView.module.css";
@@ -80,16 +81,37 @@ export function Question({ run }: { run: Run }) {
 }
 
 function Working({ run }: { run: Run }) {
-  // Tool events arrive only when a call finishes, so the view cannot tell the model
-  // thinking from a tool still running; "Thinking" covers both without claiming either.
-  const status = "Thinking…";
+  // tool_start says when a call begins, so the line names the tools now running; with
+  // none running, the model is working on its next step.
+  const multi = isMulti(run);
+  const status = runningStatus(run.running, multi);
+  const counts = `${plural(run.tools.length, "tool call")} finished${run.running.length ? `, ${run.running.length} running` : ""}`;
   return (
-    <section className={styles.panel} aria-live="polite" aria-busy="true" aria-label="Working">
+    <section className={styles.panel} aria-busy="true" aria-label="Working">
       <div className={styles.status}>
-        <p className="mono">{status}</p>
-        <span>{plural(run.tools.length, "tool call")} finished</span>
+        <p className={styles.now} aria-live="polite">
+          <span className={styles.spin} aria-hidden="true" />
+          {status ? (
+            <span key={`${status.agent}${status.text}${status.cluster}`} className={styles.statustext}>
+              {status.agent && <span className={styles.statusagent}>{status.agent}:</span>}
+              {status.text}
+              {status.cluster && (
+                <>
+                  {" on "}
+                  <span className="mono">{status.cluster}</span>
+                </>
+              )}
+              …
+            </span>
+          ) : (
+            <span key="thinking" className={styles.statustext}>
+              Thinking…
+            </span>
+          )}
+        </p>
+        <span>{counts}</span>
       </div>
-      <ToolList tools={run.tools} showAgent={isMulti(run)} pending />
+      <ToolList tools={run.tools} running={run.running} showAgent={multi} pending={run.running.length === 0} />
       <div className={styles.skels} aria-hidden="true">
         <span className="skel" style={{ width: "72%", height: 16 }} />
         <span className="skel" style={{ height: 12 }} />
@@ -102,10 +124,12 @@ function Working({ run }: { run: Run }) {
 
 export function ToolList({
   tools,
+  running = [],
   showAgent,
   pending = false,
 }: {
   tools: ToolEvent[];
+  running?: ToolStart[];
   // Only multi mode has more than one agent, so single mode leaves the column out.
   showAgent: boolean;
   pending?: boolean;
@@ -133,6 +157,15 @@ export function ToolList({
               <pre className="mono">{prettyOutput(tool.output)}</pre>
             </details>
           )}
+        </li>
+      ))}
+      {running.map((tool) => (
+        <li key={tool.id} className="handoff">
+          <span className={styles.spin} role="img" aria-label="running" />
+          {showAgent && <span className={styles.agent}>{tool.agent}</span>}
+          <code>{tool.name}</code>
+          {typeof tool.arguments.cluster === "string" && <span className={styles.cluster}>{tool.arguments.cluster}</span>}
+          <span className={styles.action}>{toolAction(tool.name)}</span>
         </li>
       ))}
       {pending && (

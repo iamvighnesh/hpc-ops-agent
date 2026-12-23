@@ -12,8 +12,13 @@ runId is skipped, so a half-written last line (a run still being appended) or a 
 edit does not break the list.
 """
 
+import contextlib
+import fcntl
 import json
 import logging
+import os
+import stat
+import tempfile
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,13 +52,24 @@ class RunStore(Protocol):
         ...
 
     async def page(
-        self, query: str = "", limit: int = 50, before: str | None = None
+        self,
+        query: str = "",
+        limit: int = 50,
+        before: str | None = None,
+        user: str | None = None,
     ) -> dict[str, Any]:
         """Return run summaries newest first, with the cursor for the next page.
 
         query keeps runs whose question or cluster names contain it, case ignored.
         before is the runId of the last run of the previous page. next is None on
-        the last page.
+        the last page. user, a userId, keeps only the runs that person asked.
+        """
+        ...
+
+    async def erase(self, user: str, *, dry_run: bool = False) -> int:
+        """Delete every run the person with this userId asked; return how many.
+
+        With dry_run, count them and delete nothing.
         """
         ...
 
@@ -102,10 +118,18 @@ class JsonlRunStore:
         append_record(self.path, record)
 
     async def page(
-        self, query: str = "", limit: int = 50, before: str | None = None
+        self,
+        query: str = "",
+        limit: int = 50,
+        before: str | None = None,
+        user: str | None = None,
     ) -> dict[str, Any]:
         needle = query.strip().casefold()
-        newest_first = [r for r in reversed(self.records()) if _matches(r, needle)]
+        newest_first = [
+            r
+            for r in reversed(self.records())
+            if _matches(r, needle) and (user is None or r.get("userId") == user)
+        ]
         start = 0
         if before is not None:
             ids = [r["runId"] for r in newest_first]
@@ -116,6 +140,41 @@ class JsonlRunStore:
             "runs": [summary(r) for r in chosen],
             "next": chosen[-1]["runId"] if more and chosen else None,
         }
+
+    async def erase(self, user: str, *, dry_run: bool = False) -> int:
+        if not self.path.exists():
+            return 0
+        # Hold the file lock that append_record takes, so no run is added while the
+        # file is rewritten; then swap the new file in whole.
+        with self.path.open("r+", encoding="utf-8") as current:
+            fcntl.flock(current, fcntl.LOCK_EX)
+            kept: list[str] = []
+            erased = 0
+            for line in current:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    kept.append(line)  # keep what this store cannot read, untouched
+                    continue
+                if isinstance(record, dict) and record.get("userId") == user:
+                    erased += 1
+                else:
+                    kept.append(line)
+            if erased and not dry_run:
+                fd, temp = tempfile.mkstemp(dir=self.path.parent, prefix=".runs-", suffix=".tmp")
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as out:
+                        out.writelines(kept)
+                        out.flush()
+                        os.fsync(out.fileno())
+                    os.chmod(temp, stat.S_IMODE(os.fstat(current.fileno()).st_mode))
+                    os.replace(temp, self.path)
+                except BaseException:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(temp)
+                    raise
+                self._stamp = None
+        return erased
 
     async def get(self, run_id: str, viewer: str | None = None) -> dict[str, Any] | None:
         for record in reversed(self.records()):

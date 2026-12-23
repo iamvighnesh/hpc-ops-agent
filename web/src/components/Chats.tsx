@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import type { AskRequest } from "../api";
 import { clustersText, outcomeTone, runFromRecord, whenText } from "../chats";
@@ -8,24 +8,30 @@ import { useRun, useRuns } from "../useRuns";
 import { AnswerPanel, Notice, Question } from "./AskView";
 import styles from "./Chats.module.css";
 
-/** Every recorded run, newest first, with a search over questions and cluster names. */
-export function ChatsList({ now }: { now: Date }) {
-  const [query, setQuery] = useState("");
-  const { state, loadMore } = useRuns(query);
-  const search = useRef<HTMLInputElement>(null);
+const MINE_KEY = "hpcops-chats-mine";
 
-  useEffect(() => {
-    // ⌘K (Ctrl+K off the Mac) jumps to the search box.
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        search.current?.focus();
-        search.current?.select();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+/**
+ * Every recorded run, newest first, with a search over questions and cluster names.
+ * When sign-in is on, the Mine chip keeps only your own runs; it stays on for this tab.
+ */
+export function ChatsList({
+  now,
+  signedIn = false,
+  initialQuery = "",
+}: {
+  now: Date;
+  signedIn?: boolean;
+  initialQuery?: string;
+}) {
+  const [query, setQuery] = useState(initialQuery);
+  const [mineChosen, setMineChosen] = useState(() => sessionStorage.getItem(MINE_KEY) === "1");
+  const mine = signedIn && mineChosen;
+  const { state, loadMore } = useRuns(query, mine);
+  const toggleMine = () => {
+    const next = !mineChosen;
+    sessionStorage.setItem(MINE_KEY, next ? "1" : "0");
+    setMineChosen(next);
+  };
 
   return (
     <main className={`${styles.main} view`}>
@@ -34,18 +40,57 @@ export function ChatsList({ now }: { now: Date }) {
           <h1>Chats</h1>
           <p>Every question the agent answered while run recording was on, read from the run file.</p>
         </div>
-        <label className={styles.search}>
-          <input
-            ref={search}
-            aria-label="Search chats"
-            type="search"
-            value={query}
-            maxLength={200}
-            placeholder="Search questions and clusters"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <kbd aria-hidden="true">⌘K</kbd>
-        </label>
+        <div className={styles.filters}>
+          {signedIn && (
+            <button
+              type="button"
+              className={`${styles.mine} tac`}
+              aria-pressed={mine}
+              onClick={toggleMine}
+              title="Show only the chats you asked"
+            >
+              <span className={styles.mineicon} aria-hidden="true">
+                <svg
+                  className={styles.person}
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                >
+                  <circle cx="12" cy="8" r="3.6" />
+                  <path d="M5 20c0-3.7 3.1-6 7-6s7 2.3 7 6" />
+                </svg>
+                <svg
+                  className={styles.tick}
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M5 12.5l4.5 4.5L19 7.5" />
+                </svg>
+              </span>
+              Mine
+            </button>
+          )}
+          <label className={styles.search}>
+            <input
+              aria-label="Search chats"
+              type="search"
+              value={query}
+              maxLength={200}
+              placeholder="Search questions and clusters"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        </div>
       </div>
       {state.kind === "loading" && <ListSkeleton />}
       {state.kind === "off" && (
@@ -60,7 +105,7 @@ export function ChatsList({ now }: { now: Date }) {
       )}
       {state.kind === "ok" && state.runs.length === 0 && (
         <p className={styles.empty} role="status">
-          {query.trim() ? `No chats match “${query.trim()}”.` : "No chats yet. Questions asked from Home show up here once they finish."}
+          {emptyText(query.trim(), mine)}
         </p>
       )}
       {state.kind === "ok" && state.runs.length > 0 && (
@@ -173,4 +218,11 @@ export function ChatView({
       )}
     </div>
   );
+}
+
+function emptyText(query: string, mine: boolean): string {
+  if (query) return mine ? `None of your chats match “${query}”.` : `No chats match “${query}”.`;
+  return mine
+    ? "You have not asked anything while signed in yet. Turn off Mine to see everyone's chats."
+    : "No chats yet. Questions asked from Home show up here once they finish.";
 }
