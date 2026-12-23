@@ -2,7 +2,7 @@
 
 An AI agent that answers operations questions about Kubernetes-based HPC and GPU clusters: node pool health, spot eviction risk, job queues and cost.
 
-> **Status:** early development. Milestone 1, a read-only agent running on a local cluster, targets February 2027. The MCP server and its seven read-only tools run against simulated scenarios or a kind cluster, and one server can read several clusters. The agent service is being built.
+> **Status:** early development. Milestone 1, a read-only agent running on a local cluster, targets February 2027. The MCP server and its seven read-only tools run against simulated scenarios or a kind cluster, and one server can read several clusters. The agent, its web UI and the MCP server ship as one container image with a Helm chart.
 
 ## Planned architecture
 
@@ -10,8 +10,8 @@ An AI agent that answers operations questions about Kubernetes-based HPC and GPU
 | --- | --- | --- |
 | `mcp-server` | Go | MCP server exposing read-only cluster tools, with a live Kubernetes backend and a deterministic fake backend |
 | `agent` | Python | Orchestrator with two sub-agents and a provider-agnostic model interface |
-| `web` | TypeScript | React UI: fleet overview, cluster scope, streamed answers, past chats and settings now; Entra ID sign-in next |
-| `deploy` | YAML, shell | Local kind cluster with simulated GPU and spot nodes (KWOK) and Kueue; OpenCost later |
+| `web` | TypeScript | React UI: fleet overview, cluster scope, streamed answers, past chats, settings and OpenID Connect sign-in |
+| `deploy` | YAML, shell | Helm chart for the app, and a local kind cluster with simulated GPU and spot nodes (KWOK) and Kueue; OpenCost later |
 
 ## Development
 
@@ -102,6 +102,7 @@ curl -N localhost:8000/api/ask -H 'content-type: application/json' \
 make up    # create both clusters and wait for the admitted jobs to run
 make dev   # make up, then build the MCP server and run the API and the web UI
 make e2e   # run the kube backend tests against hpc-ops
+make app   # build the image and install the Helm chart into hpc-ops
 make down  # delete both clusters
 ```
 
@@ -124,6 +125,10 @@ Cost, GPU utilisation and spot eviction tools return an error on this backend, s
 The sweep skips those three tools on these clusters, so their cards list them as not covered.
 
 `make dev` does all of the above in one command: it runs `make up`, builds the MCP server, starts `hpc-ops serve` with `fleet.kind.yaml` in the background, waits for the API to answer, and runs the web UI in the foreground. Ctrl+C stops both. It also needs Go, uv and npm, and model credentials (`ant auth login` or `ANTHROPIC_API_KEY`). `bash deploy/dev.sh mcp-server/fleet.example.yaml` runs the same stack against the five simulated clusters, with no Docker or kind. Run records go to `agent/runs/runs.jsonl`. With `make dev DB=postgres` they go to a PostgreSQL container instead, and with `make dev DB=cnpg` to PostgreSQL run by the CloudNativePG operator in the `hpc-ops` kind cluster ([docs/postgres-hosting.md](docs/postgres-hosting.md)).
+
+## Deployment
+
+One container image holds the API, the built web UI and the MCP server, and [deploy/chart](deploy/chart) installs it with Helm. The pod reads its own cluster through a service account that can only list nodes, pods and Kueue objects. With sign-in off, the app listens only inside its pod and `kubectl port-forward` is the way in; a Service and an Ingress need OpenID Connect sign-in. [docs/deployment.md](docs/deployment.md) covers building the image, the settings and what to check before a real cluster.
 
 ## Design principles
 

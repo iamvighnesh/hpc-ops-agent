@@ -315,9 +315,15 @@ def test_serve_passes_the_sweep_interval_to_the_app(
     seen: dict[str, Any] = {}
 
     def create_app(
-        config: Any, *, sweep_interval: float | None = None, auth: Any = None, verifier: Any = None
+        config: Any,
+        *,
+        sweep_interval: float | None = None,
+        auth: Any = None,
+        verifier: Any = None,
+        web_dir: Path | None = None,
     ) -> str:
         seen["sweep_interval"] = sweep_interval
+        seen["web_dir"] = web_dir
         seen["auth"] = auth
         seen["verifier"] = verifier
         return "app"
@@ -330,6 +336,7 @@ def test_serve_passes_the_sweep_interval_to_the_app(
         "sweep_interval": interval,
         "auth": None,
         "verifier": None,
+        "web_dir": None,
         "app": "app",
         "host": "127.0.0.1",
         "port": 8000,

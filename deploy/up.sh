@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Create one local cluster: kind for the system pool, KWOK for simulated GPU
 # nodes, Kueue for the job queue, and jobs mirroring a scenario. Safe to run
-# again: an existing cluster is reused and every object is applied
-# idempotently.
+# again: an existing cluster is reused, and its jobs are left alone while they
+# match the scenario and recreated when they do not.
 #
 # Usage: up.sh [CLUSTER] [MANIFESTS]
 #   CLUSTER    kind cluster name (default hpc-ops); the kubectl context is kind-CLUSTER
@@ -51,9 +51,16 @@ fi
 
 log "installing KWOK $KWOK_VERSION"
 kubectl apply -f "https://github.com/kubernetes-sigs/kwok/releases/download/$KWOK_VERSION/kwok.yaml"
-kubectl apply -f "https://github.com/kubernetes-sigs/kwok/releases/download/$KWOK_VERSION/stage-fast.yaml"
-# stage-fast also completes Job pods as soon as they run. Remove that stage so
-# simulated jobs keep running and keep holding their GPUs and quota.
+# stage-fast also completes Job pods as soon as they run, which would end the
+# simulated jobs and free their GPUs and quota. Leave that stage out rather than
+# delete it afterwards: even a second of it finishes jobs from an earlier run.
+curl -fsSL "https://github.com/kubernetes-sigs/kwok/releases/download/$KWOK_VERSION/stage-fast.yaml" \
+  | awk '
+      /^---/ { if (!skip) printf "%s", doc; doc = ""; skip = 0 }
+      { doc = doc $0 "\n" }
+      /^  name: pod-complete$/ { skip = 1 }
+      END { if (!skip) printf "%s", doc }' \
+  | kubectl apply -f -
 kubectl delete stage pod-complete --ignore-not-found
 kubectl -n kube-system rollout status deployment/kwok-controller --timeout=180s
 
@@ -92,6 +99,50 @@ done
 
 log "adding Kueue flavors, queues and priority classes"
 kubectl apply -f "$MANIFESTS/kueue.yaml"
+
+# job_state prints a job's state: missing, finished, pending (suspended, waiting
+# for quota) or admitted.
+job_state() {
+  local state
+  state="$(kubectl get -f "$1" --ignore-not-found \
+    -o jsonpath='{.spec.suspend} {.status.conditions[?(@.status=="True")].type}')"
+  case "$state" in
+    "") echo missing ;;
+    *Complete* | *Failed*) echo finished ;;
+    true*) echo pending ;;
+    *) echo admitted ;;
+  esac
+}
+
+# jobs_match_scenario checks that every job is where its folder says.
+jobs_match_scenario() {
+  local want file state
+  for want in admitted pending; do
+    for file in "$MANIFESTS/jobs/$want"/*.yaml; do
+      state="$(job_state "$file")"
+      if [ "$state" != "$want" ]; then
+        log "$(basename "$file" .yaml) is $state, not $want"
+        return 1
+      fi
+    done
+  done
+}
+
+# Applying a job again would set suspend back to true, which stops a running job
+# and leaves a finished one suspended for good. So existing jobs are either all
+# kept or all replaced. Replacing them one by one would not do: a pending job may
+# already hold the quota that a finished one gave up.
+if jobs_match_scenario; then
+  log "jobs already match the scenario"
+  log "cluster ready: kubectl context $CONTEXT"
+  exit 0
+fi
+log "creating the scenario's jobs from scratch"
+job_files=()
+for file in "$MANIFESTS"/jobs/admitted/*.yaml "$MANIFESTS"/jobs/pending/*.yaml; do
+  job_files+=(-f "$file")
+done
+kubectl delete "${job_files[@]}" --ignore-not-found --cascade=foreground --timeout=120s
 
 # Admitted jobs go in one at a time, so Kueue assigns flavors in the same
 # order every run and the GPU placement matches the scenario.

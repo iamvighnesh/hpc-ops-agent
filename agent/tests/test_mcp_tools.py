@@ -67,11 +67,13 @@ async def test_errors_are_returned_not_raised(
     assert message in output.text
 
 
-def test_server_environment_passes_otel_variables_and_kubeconfig_only() -> None:
+def test_server_environment_passes_only_otel_and_kubernetes_variables() -> None:
     passed = {
         "OTEL_EXPORTER_OTLP_ENDPOINT": "http://x:4318",
         "OTEL_SDK_DISABLED": "false",
         "KUBECONFIG": "/home/me/.kube/kind",
+        "KUBERNETES_SERVICE_HOST": "10.96.0.1",
+        "KUBERNETES_SERVICE_PORT": "443",
     }
     others = {"HOME": "/home/me", "PATH": "/bin", "KUBECONFIG_EXTRA": "x", "ANTHROPIC_API_KEY": "k"}
 

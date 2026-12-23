@@ -9,6 +9,10 @@ from typing import Any, Self
 from mcp import Client, MCPError, StdioServerParameters
 from mcp.types import TextContent
 
+_KUBERNETES_VARIABLES = frozenset(
+    {"KUBECONFIG", "KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT"}
+)
+
 
 class ServerStartError(RuntimeError):
     """The MCP server process exited before the session started.
@@ -39,16 +43,18 @@ def server_environment(env: Mapping[str, str] = os.environ) -> dict[str, str]:
     """Return the variables to pass to the server process on top of the safe ones.
 
     The stdio client starts the server with only a few safe variables, such as PATH
-    and HOME. Two more groups are passed on:
+    and HOME. Three more groups are passed on:
     - OTEL_* lets the server export its spans to the same collector as the agent;
       the trace context itself travels in each request's _meta.
     - KUBECONFIG lets the kube backend read the same cluster as kubectl in the
       agent's shell, instead of falling back to ~/.kube/config.
+    - KUBERNETES_SERVICE_HOST and _PORT, which Kubernetes sets in every pod, let the
+      kube backend find the API server of the cluster it runs in.
     """
     return {
         name: value
         for name, value in env.items()
-        if name.startswith("OTEL_") or name == "KUBECONFIG"
+        if name.startswith("OTEL_") or name in _KUBERNETES_VARIABLES
     }
 
 

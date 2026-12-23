@@ -34,6 +34,10 @@ answer 404 when recording is off. With sign-in and recording on, each run record
 the asker's userId (see run_record.user_id), and a run read back says whether the
 signed-in user asked it (askedBy: "you" or "other"; null for runs without sign-in).
 
+With web_dir set, every other path serves the built web UI from that folder, so one
+process on one origin is the whole app. Those files are public: the page has to load
+before anyone can sign in.
+
 The stream ends after answer or error. POST rather than GET keeps the question out
 of URLs and logs, and lets the browser send an Authorization header later, which
 the EventSource API cannot; the UI reads the stream with fetch.
@@ -45,6 +49,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any
 
 import anthropic
@@ -73,6 +78,7 @@ from hpc_ops.runs import MAX_LIMIT, RunStore
 from hpc_ops.service import AskConfig, ask, list_clusters
 from hpc_ops.subagents import MULTI_AGENT_PROMPTS
 from hpc_ops.sweep import FleetSweeper
+from hpc_ops.web import WebFiles
 
 MAX_QUESTION_LENGTH = 4000
 MAX_CLUSTERS = 50
@@ -142,6 +148,7 @@ def create_app(
     sweep_interval: float | None = None,
     auth: OidcConfig | None = None,
     verifier: TokenVerifier | None = None,
+    web_dir: Path | None = None,
 ) -> FastAPI:
     """Return the API app. Every request runs with the settings in config.
 
@@ -150,6 +157,7 @@ def create_app(
     The sweep starts with the app's lifespan and stops with it.
     auth turns on OpenID Connect sign-in; None leaves the API open, for local use.
     verifier checks tokens; tests pass one with a local signing key.
+    web_dir is the built web UI to serve at /; None serves the API alone.
     """
     settings = config.settings
     # The code is loaded once, so the commit and prompts cannot change while the app runs.
@@ -367,6 +375,10 @@ def create_app(
         """Answer one question, streaming tool calls as they finish."""
         async for event in _run_events(request, config, make_model, user=me):
             yield event
+
+    if web_dir is not None:
+        # Last, so it only gets the paths no endpoint above matched.
+        app.mount("/", WebFiles(web_dir), name="web")
 
     return app
 

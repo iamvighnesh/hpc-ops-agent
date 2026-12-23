@@ -1,0 +1,22 @@
+{{- $name := include "hpc-ops.fullname" . -}}
+hpc-ops-agent {{ .Values.image.tag | default .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+{{ if .Values.ingress.enabled }}
+Open https://{{ .Values.ingress.host }}
+{{- else if .Values.auth.issuer }}
+Sign-in is on. Forward the Service, then open http://localhost:8000:
+
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ $name }} 8000:{{ .Values.service.port }}
+{{- else }}
+Sign-in is off, so the app listens only inside its pod. Forward it, then open
+http://localhost:8000:
+
+  kubectl -n {{ .Release.Namespace }} port-forward deployment/{{ $name }} 8000:8000
+{{- end }}
+{{- if not .Values.model.apiKeySecret.name }}
+
+No model.apiKeySecret is set: the fleet view works, but questions will fail.
+{{- end }}
+{{- if not .Values.database.url }}
+
+No database.url is set: run records are lost when the pod restarts.
+{{- end }}

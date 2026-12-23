@@ -10,9 +10,10 @@ Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed
 
 | Component | Language | Status | Role |
 | --- | --- | --- | --- |
-| Web UI | TypeScript | Planned | Chat interface with Entra ID sign-in; streams answers over SSE |
-| Agent | Python | Built | `hpc-ops ask` CLI. Single mode: one agent with all MCP tools. Multi mode (`--mode multi`): an orchestrator that delegates to two sub-agents, cluster health, and workload and cost. Tool calls of one model turn run concurrently |
+| Web UI | TypeScript | Built | Fleet overview, streamed answers over SSE, past chats and settings, with optional OpenID Connect sign-in |
+| Agent | Python | Built | `hpc-ops ask` CLI and `hpc-ops serve` HTTP API. Single mode: one agent with all MCP tools. Multi mode (`--mode multi`): an orchestrator that delegates to two sub-agents, cluster health, and workload and cost. Tool calls of one model turn run concurrently |
 | MCP server | Go | Built | Seven read-only tools behind a `Backend` interface, with a `fake` backend and a `kube` backend. One server reads several named clusters (`-clusters`), and every tool but `list_clusters` takes a `cluster` argument |
+| Image and Helm chart | Dockerfile, YAML | Built | One image with the API, the web UI and the MCP server, and a chart that runs it with read-only access to its cluster ([deployment.md](deployment.md)) |
 | Scenario YAML | YAML | Built | Data for the `fake` backend that makes eval runs and demos repeatable |
 | Local kind cluster | YAML, shell | Built | `make up`: kind, simulated GPU and spot nodes (KWOK), Kueue queues and ResourceFlavors |
 | OpenCost and GPU metrics | | Planned | Cost, GPU utilisation and spot eviction history for the `kube` backend |

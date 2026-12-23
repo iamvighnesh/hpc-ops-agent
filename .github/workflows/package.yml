@@ -1,0 +1,67 @@
+name: package
+
+on:
+  pull_request:
+    paths:
+      - "agent/**"
+      - "mcp-server/**"
+      - "web/**"
+      - "deploy/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/package.yml"
+  push:
+    branches: [main]
+    paths:
+      - "agent/**"
+      - "mcp-server/**"
+      - "web/**"
+      - "deploy/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/package.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kind:
+    name: image and chart on kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.3
+
+      - name: Check the chart
+        run: bash deploy/chart-test.sh
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1.15.2
+        with:
+          version: v0.33.0
+          config: deploy/kind.yaml
+          cluster_name: hpc-ops
+
+      - name: Install KWOK, Kueue and scenario objects
+        run: bash deploy/up.sh hpc-ops deploy/cluster
+
+      - name: Build the image and install the chart
+        run: bash deploy/app.sh hpc-ops
+
+      - name: Check the installed app
+        run: bash deploy/app-test.sh hpc-ops
+
+      - name: Show the app's state on failure
+        if: failure()
+        run: |
+          kubectl -n hpc-ops get all -o wide
+          kubectl -n hpc-ops describe pods
+          kubectl -n hpc-ops logs deployment/hpc-ops-agent --tail=100

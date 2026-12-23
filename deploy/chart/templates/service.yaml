@@ -1,0 +1,15 @@
+{{- if .Values.auth.issuer }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "hpc-ops.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "hpc-ops.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector: {{- include "hpc-ops.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+{{- end }}
