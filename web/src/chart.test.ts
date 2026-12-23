@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatValue, parseChart } from "./chart";
+import { formatValue, parseChart, plainName } from "./chart";
 
 const POOLS = {
   type: "stacked",
@@ -30,6 +30,8 @@ describe("parseChart", () => {
         unit: "GPUs",
         x: "pool",
         series: ["allocated", "free"],
+        xName: "Pool",
+        names: ["Allocated", "Free"],
         rows: [
           { label: "gpu-ondemand", values: [24, 8] },
           { label: "gpu-spot", values: [40, 8] },
@@ -67,5 +69,23 @@ describe("formatValue", () => {
   it("groups thousands, rounds to two decimals and adds the unit", () => {
     expect(formatValue(43218, "USD")).toBe("43,218 USD");
     expect(formatValue(7.0433, null)).toBe("7.04");
+  });
+});
+
+describe("plainName", () => {
+  it.each([
+    ["freeOnReadyNodes", "Free on ready nodes"],
+    ["free_on_ready_nodes", "Free on ready nodes"],
+    ["idle-gpu-equivalents", "Idle GPU equivalents"],
+    ["idleGpuEquivalents", "Idle GPU equivalents"],
+    ["allocatedGPUs", "Allocated GPUs"],
+    ["GPUFree", "GPU free"],
+    ["costUsd", "Cost USD"],
+    ["memoryGiB", "Memory GiB"],
+    ["nodesA100", "Nodes A100"],
+    ["pool", "Pool"],
+    ["Free on ready nodes", "Free on ready nodes"],
+  ])("%s reads %s", (key, expected) => {
+    expect(plainName(key)).toBe(expected);
   });
 });

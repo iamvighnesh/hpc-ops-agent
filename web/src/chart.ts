@@ -16,6 +16,9 @@ export interface ChartSpec {
   x: string;
   /** The row keys holding the numbers, one per series. */
   series: string[];
+  /** What the reader sees for x and each series: the keys in plain words (plainName). */
+  xName: string;
+  names: string[];
   rows: { label: string; values: number[] }[];
 }
 
@@ -67,8 +70,55 @@ export function parseChart(source: string): ParsedChart {
 
   return {
     ok: true,
-    spec: { type: type as ChartType, title: title.trim(), unit: unit?.trim() || null, x, series, rows: parsed },
+    spec: {
+      type: type as ChartType,
+      title: title.trim(),
+      unit: unit?.trim() || null,
+      x,
+      series,
+      xName: plainName(x),
+      names: series.map(plainName),
+      rows: parsed,
+    },
   };
+}
+
+// How abbreviations are written once a key is split into words.
+const ACRONYMS: Record<string, string> = {
+  api: "API",
+  cpu: "CPU",
+  cpus: "CPUs",
+  gb: "GB",
+  gib: "GiB",
+  gpu: "GPU",
+  gpus: "GPUs",
+  id: "ID",
+  mib: "MiB",
+  ram: "RAM",
+  tb: "TB",
+  usd: "USD",
+  vram: "VRAM",
+};
+
+// The words of a key in camelCase, snake_case or kebab-case: "GiB", "A100", "GPUs",
+// "GPU" before "Free", then ordinary words and numbers.
+const WORD = /GiB|MiB|[A-Z]+\d+[A-Za-z]*|[A-Z]{2,}s(?![a-z])|[A-Z]{2,}(?![a-z])|[A-Z]?[a-z]+\d*|[A-Z]|\d+/g;
+
+/**
+ * A row key in plain words for the legend, tooltip and table: "freeOnReadyNodes" and
+ * "free_on_ready_nodes" both read "Free on ready nodes", "idleGpuEquivalents" reads
+ * "Idle GPU equivalents". A key that already holds a space is shown as written.
+ */
+export function plainName(key: string): string {
+  if (/\s/.test(key)) return key;
+  const words = (key.match(WORD) ?? []).map((word) => {
+    const known = ACRONYMS[word.toLowerCase()];
+    if (known) return known;
+    // Keep other words written in capitals, such as a GPU model like "A100".
+    return word.length > 1 && word === word.toUpperCase() ? word : word.toLowerCase();
+  });
+  const text = words.join(" ");
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : key;
 }
 
 /** A number as the chart shows it: grouped thousands, at most two decimals. */
