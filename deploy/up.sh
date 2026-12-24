@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create one local cluster: kind for the system pool, KWOK for simulated GPU
 # nodes, Kueue for the job queue, jobs mirroring a scenario and, when the
-# scenario has them, fake GPU metrics in Prometheus. Safe to run again: an existing cluster is reused, and its jobs are left alone while they
+# scenario has them, fake GPU metrics in Prometheus and costs in OpenCost. Safe to run again: an existing cluster is reused, and its jobs are left alone while they
 # match the scenario and recreated when they do not.
 #
 # Usage: up.sh [CLUSTER] [MANIFESTS]
@@ -100,10 +100,20 @@ done
 log "adding Kueue flavors, queues and priority classes"
 kubectl apply -f "$MANIFESTS/kueue.yaml"
 
+has_gpu_metrics() { grep -q "run.ai/simulated-gpu-node-pool:" "$MANIFESTS/nodes.yaml"; }
+
 # Before the jobs, because the metrics cover only pods that start afterwards.
-if grep -q "run.ai/simulated-gpu-node-pool:" "$MANIFESTS/nodes.yaml"; then
+if has_gpu_metrics; then
   bash "$HERE/gpu-metrics.sh" "$CLUSTER"
 fi
+
+# finish runs once the jobs are in place, because the cost history covers the pods that run.
+finish() {
+  if has_gpu_metrics; then
+    bash "$HERE/opencost.sh" "$CLUSTER"
+  fi
+  log "cluster ready: kubectl context $CONTEXT"
+}
 
 # job_state prints a job's state: missing, finished, pending (suspended, waiting
 # for quota) or admitted.
@@ -150,7 +160,7 @@ jobs_match_scenario() {
 # already hold the quota that a finished one gave up.
 if jobs_match_scenario; then
   log "jobs already match the scenario"
-  log "cluster ready: kubectl context $CONTEXT"
+  finish
   exit 0
 fi
 log "creating the scenario's jobs from scratch"
@@ -178,4 +188,4 @@ for file in "$MANIFESTS"/jobs/pending/*.yaml; do
   sleep 1
 done
 
-log "cluster ready: kubectl context $CONTEXT"
+finish

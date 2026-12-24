@@ -18,6 +18,7 @@ import (
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/kube"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/opencost"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/prom"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/telemetry"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
@@ -159,6 +160,13 @@ func kubeBackend(e clusters.Entry) (backend.Backend, error) {
 			return nil, err
 		}
 		opts.Prometheus = client
+	}
+	if e.OpenCost != nil {
+		client, err := opencost.New(*e.OpenCost)
+		if err != nil {
+			return nil, err
+		}
+		opts.OpenCost = client
 	}
 	return kube.NewFromKubeconfig(e.Kubeconfig, e.KubeconfigContext, opts)
 }

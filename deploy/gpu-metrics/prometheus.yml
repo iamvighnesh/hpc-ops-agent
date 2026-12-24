@@ -8,3 +8,10 @@ scrape_configs:
     static_configs:
       - targets: [nvidia-dcgm-exporter-kwok.fake-gpu-operator.svc:9400]
         labels: {namespace: fake-gpu-operator, pod: nvidia-dcgm-exporter-kwok}
+  # OpenCost publishes prices and allocations here and works costs out from what is stored.
+  # Its namespace and pod labels name the workload, so they must win.
+  - job_name: opencost
+    honor_labels: true
+    scrape_interval: 1m
+    static_configs:
+      - targets: [opencost:9003]

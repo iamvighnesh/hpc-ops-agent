@@ -17,6 +17,7 @@ import (
 	kueuefake "sigs.k8s.io/kueue/client-go/clientset/versioned/fake"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/opencost"
 )
 
 var (
@@ -281,6 +282,17 @@ func TestUnavailableListsWhatTheBackendDoesNotRead(t *testing.T) {
 	withKueue := New(fake.NewClientset(), kueuefake.NewClientset(), Options{}).Unavailable()
 	if slices.Contains(withKueue, backend.DataKueue) {
 		t.Errorf("Unavailable() with a Kueue client = %v, want no %q", withKueue, backend.DataKueue)
+	}
+}
+
+func TestOpenCostMakesCostAvailable(t *testing.T) {
+	client, err := opencost.New(opencost.Config{URL: "http://opencost.opencost.svc:9003"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := New(fake.NewClientset(), nil, Options{OpenCost: client}).Unavailable()
+	if slices.Contains(got, backend.DataCost) {
+		t.Errorf("Unavailable() with OpenCost = %v, want no %q", got, backend.DataCost)
 	}
 }
 

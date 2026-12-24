@@ -115,6 +115,25 @@
             "required": [
               "url"
             ]
+          },
+          "opencost": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "pattern": "^https?://"
+              },
+              "tokenFile": {
+                "type": "string"
+              },
+              "cluster": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
           }
         },
         "required": [
@@ -127,6 +146,9 @@
       "type": "string"
     },
     "prometheusTokenSecret": {
+      "type": "string"
+    },
+    "opencostTokenSecret": {
       "type": "string"
     },
     "auth": {

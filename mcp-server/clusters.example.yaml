@@ -11,9 +11,9 @@ clusters:
   - name: kind-hpc-ops
     backend: kube
     kubeconfigContext: kind-hpc-ops
-  # A real cluster with GPU metrics: dcgm-exporter scraped by any server that
-  # speaks the Prometheus HTTP API. Leave prometheus out and only the GPU
-  # utilisation tool is unavailable.
+  # A real cluster with GPU metrics, from dcgm-exporter scraped by any server
+  # that speaks the Prometheus HTTP API, and costs from OpenCost. Leave either
+  # out and only its tool is unavailable.
   # - name: train-uksouth
   #   backend: kube
   #   kubeconfigContext: train-uksouth
@@ -25,3 +25,10 @@ clusters:
   #     # Optional: picks one cluster out of a server that holds several.
   #     labels:
   #       cluster: train-uksouth
+  #   opencost:
+  #     # The API's port, not the UI's.
+  #     url: https://opencost.example.com
+  #     # Optional, as for prometheus.
+  #     tokenFile: /etc/hpc-ops/opencost-tokens/train-uksouth
+  #     # Optional: the OpenCost cluster ID, when one OpenCost covers several.
+  #     cluster: train-uksouth

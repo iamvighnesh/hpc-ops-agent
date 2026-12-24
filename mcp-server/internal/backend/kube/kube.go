@@ -3,9 +3,10 @@
 // It reads nodes and pods with client-go, and Kueue ClusterQueues, LocalQueues
 // and Workloads with Kueue's typed client. Node pools are the values of one
 // node label, by default Karpenter's karpenter.sh/nodepool. GPU usage comes
-// from Prometheus when Options.Prometheus is set. Costs (OpenCost) and spot
-// eviction history are not read yet: those methods return ErrNotAvailable, so
-// tools report an error instead of mixing real and simulated data.
+// from Prometheus when Options.Prometheus is set, and costs from OpenCost when
+// Options.OpenCost is set. Spot eviction history is not read yet. A method
+// without its source returns ErrNotAvailable, so tools report an error instead
+// of mixing real and simulated data.
 package kube
 
 import (
@@ -22,11 +23,15 @@ import (
 	kueueclient "sigs.k8s.io/kueue/client-go/clientset/versioned"
 
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/opencost"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/prom"
 )
 
-// Compile-time check that *Backend satisfies backend.Backend.
-var _ backend.Backend = (*Backend)(nil)
+// Compile-time checks of the interfaces *Backend satisfies.
+var (
+	_ backend.Backend       = (*Backend)(nil)
+	_ backend.CostEstimator = (*Backend)(nil)
+)
 
 // DefaultPoolLabel is the node label that names a node's pool unless
 // Options.PoolLabel says otherwise.
@@ -60,6 +65,9 @@ type Options struct {
 	// Prometheus holds the cluster's dcgm-exporter metrics. Nil makes
 	// GPUUsage return ErrNotAvailable.
 	Prometheus *prom.Client
+	// OpenCost holds the cluster's costs. Nil makes CostAllocations return
+	// ErrNotAvailable.
+	OpenCost *opencost.Client
 	// Now returns the current time; nil means time.Now.
 	Now func() time.Time
 }
@@ -90,10 +98,14 @@ func (b *Backend) ClusterName() string {
 	return b.opts.ClusterName
 }
 
-// Unavailable implements backend.Partial: spot eviction history and cost are
-// not read yet, GPU usage needs Prometheus and Kueue data a Kueue client.
+// Unavailable implements backend.Partial: spot eviction history is not
+// read yet, cost needs OpenCost, GPU usage Prometheus and Kueue data a Kueue
+// client.
 func (b *Backend) Unavailable() []backend.Data {
-	missing := []backend.Data{backend.DataSpotEvictions, backend.DataCost}
+	missing := []backend.Data{backend.DataSpotEvictions}
+	if b.opts.OpenCost == nil {
+		missing = append(missing, backend.DataCost)
+	}
 	if b.opts.Prometheus == nil {
 		missing = append(missing, backend.DataGPUUsage)
 	}
@@ -188,8 +200,17 @@ func (b *Backend) SpotEvictions(_ context.Context, _ time.Time) ([]backend.SpotE
 }
 
 // CostAllocations implements backend.Backend.
-func (b *Backend) CostAllocations(_ context.Context, _, _ time.Time) ([]backend.CostAllocation, error) {
-	return nil, fmt.Errorf("OpenCost allocations: %w", ErrNotAvailable)
+func (b *Backend) CostAllocations(ctx context.Context, from, to time.Time) ([]backend.CostAllocation, error) {
+	if b.opts.OpenCost == nil {
+		return nil, fmt.Errorf("costs, without an opencost setting for this cluster: %w", ErrNotAvailable)
+	}
+	return b.opts.OpenCost.Allocations(ctx, from, to)
+}
+
+// CostNote implements backend.CostEstimator.
+func (b *Backend) CostNote() string {
+	return "OpenCost estimates: resource use times the prices OpenCost is set up with, not the cloud bill. " +
+		"Negotiated discounts, reservations and actual GPU prices may not be included."
 }
 
 // pool is the nodes that share one pool label value.

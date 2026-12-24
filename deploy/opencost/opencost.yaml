@@ -1,0 +1,144 @@
+# OpenCost for the local kind cluster. For testing only: there is no sign-in, and the prices
+# are made up. It can only read, and no Secrets.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: opencost
+  namespace: hpc-ops-metrics
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: hpc-ops-opencost
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, nodes, pods, services, persistentvolumes, persistentvolumeclaims, replicationcontrollers, resourcequotas]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [daemonsets, deployments, replicasets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [cronjobs, jobs]
+    verbs: [get, list, watch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: hpc-ops-opencost
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hpc-ops-opencost
+subjects:
+  - {kind: ServiceAccount, name: opencost, namespace: hpc-ops-metrics}
+---
+# OpenCost does not start until it can watch the ConfigMaps of its own namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opencost
+  namespace: hpc-ops-metrics
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opencost
+  namespace: hpc-ops-metrics
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opencost
+subjects:
+  - {kind: ServiceAccount, name: opencost, namespace: hpc-ops-metrics}
+---
+# Prices per hour in USD: a GPU, a CPU core and a GiB of memory, and a GiB of storage. The
+# default scenario's costs come from the same rates, spread over the 80 GPUs, 960 cores and
+# 19,000 GiB of its GPU nodes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opencost-prices
+  namespace: hpc-ops-metrics
+data:
+  default.json: |
+    {
+      "provider": "custom",
+      "description": "Made-up prices for the simulated cluster",
+      "GPU": "3.00",
+      "CPU": "0.0111",
+      "spotCPU": "0.0111",
+      "RAM": "0.00028",
+      "spotRAM": "0.00028",
+      "storage": "0.00005",
+      "zoneNetworkEgress": "0",
+      "regionNetworkEgress": "0",
+      "internetNetworkEgress": "0",
+      "natGatewayEgress": "0",
+      "natGatewayIngress": "0"
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opencost
+  namespace: hpc-ops-metrics
+spec:
+  # One pod at a time, so deploy/opencost.sh never reaches the one being replaced.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: opencost}
+  template:
+    metadata:
+      labels: {app: opencost}
+    spec:
+      serviceAccountName: opencost
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: opencost
+          image: ghcr.io/opencost/opencost:1.122.0
+          env:
+            - {name: PROMETHEUS_SERVER_ENDPOINT, value: "http://prometheus:9090"}
+            - {name: CLUSTER_ID, value: hpc-ops}
+            - {name: INSTALL_NAMESPACE, value: hpc-ops-metrics}
+            - {name: CONFIG_PATH, value: /etc/opencost}
+            - {name: MCP_SERVER_ENABLED, value: "false"}
+          ports:
+            - {name: api, containerPort: 9003}
+          readinessProbe:
+            httpGet: {path: /healthz, port: api}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: prices, mountPath: /etc/opencost, readOnly: true}
+      volumes:
+        - name: prices
+          configMap: {name: opencost-prices}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opencost
+  namespace: hpc-ops-metrics
+spec:
+  selector: {app: opencost}
+  ports:
+    - {name: api, port: 9003, targetPort: api}

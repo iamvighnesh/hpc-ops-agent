@@ -6,6 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 )
 
@@ -48,6 +49,9 @@ func TestGetCostSummary(t *testing.T) {
 			if got.StorageCost != tc.wantStore {
 				t.Errorf("StorageCost = %v, want %v", got.StorageCost, tc.wantStore)
 			}
+			if got.Note != "" {
+				t.Errorf("Note = %q, want none for scenario costs", got.Note)
+			}
 			if got.IdleShare != 0.2 {
 				t.Errorf("IdleShare = %v, want 0.2", got.IdleShare)
 			}
@@ -61,6 +65,22 @@ func TestGetCostSummary(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// estimatedCosts is a backend whose costs are estimates, like OpenCost's.
+type estimatedCosts struct{ backend.Backend }
+
+func (estimatedCosts) CostNote() string { return "list prices" }
+
+func TestGetCostSummaryPassesOnTheCostNote(t *testing.T) {
+	session := connect(t, estimatedCosts{defaultBackend(t)})
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_cost_summary", Arguments: withCluster(nil)})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if got := decode[tools.CostSummaryOutput](t, res).Note; got != "list prices" {
+		t.Errorf("Note = %q, want the backend's", got)
 	}
 }
 

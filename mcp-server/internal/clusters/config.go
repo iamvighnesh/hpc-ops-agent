@@ -7,6 +7,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/opencost"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/prom"
 )
 
@@ -16,7 +17,8 @@ type File struct {
 }
 
 // Entry configures one cluster. Kubeconfig paths, contexts and the
-// Prometheus address stay on the server; only Info reaches the model.
+// Prometheus and OpenCost addresses stay on the server; only Info reaches the
+// model.
 type Entry struct {
 	Name     string `json:"name"`
 	Backend  string `json:"backend"`
@@ -31,6 +33,8 @@ type Entry struct {
 	PoolLabel         string `json:"poolLabel,omitempty"`
 	// Prometheus holds the cluster's GPU metrics; nil leaves GPU use out.
 	Prometheus *prom.Config `json:"prometheus,omitempty"`
+	// OpenCost holds the cluster's costs; nil leaves cost out.
+	OpenCost *opencost.Config `json:"opencost,omitempty"`
 }
 
 // Info returns what the model may see about the entry.
@@ -98,15 +102,20 @@ func (e Entry) validate() error {
 		if e.Scenario == "" {
 			return fmt.Errorf("fake backend needs scenario")
 		}
-		if e.Kubeconfig != "" || e.KubeconfigContext != "" || e.PoolLabel != "" || e.Prometheus != nil {
-			return fmt.Errorf("kubeconfig, kubeconfigContext, poolLabel and prometheus apply to the kube backend only")
+		if e.Kubeconfig != "" || e.KubeconfigContext != "" || e.PoolLabel != "" || e.Prometheus != nil || e.OpenCost != nil {
+			return fmt.Errorf("kubeconfig, kubeconfigContext, poolLabel, prometheus and opencost apply to the kube backend only")
 		}
 	case "kube":
 		if e.Scenario != "" {
 			return fmt.Errorf("scenario applies to the fake backend only")
 		}
 		if e.Prometheus != nil {
-			return e.Prometheus.Validate()
+			if err := e.Prometheus.Validate(); err != nil {
+				return err
+			}
+		}
+		if e.OpenCost != nil {
+			return e.OpenCost.Validate()
 		}
 	default:
 		return fmt.Errorf("unknown backend %q: want fake or kube", e.Backend)

@@ -77,6 +77,8 @@ type CostSummaryOutput struct {
 	IdleCost   float64         `json:"idleCost"`
 	IdleShare  float64         `json:"idleShare"`
 	Namespaces []NamespaceCost `json:"namespaces"`
+	// Note is set when the costs are estimates rather than billed amounts.
+	Note string `json:"note,omitempty"`
 }
 
 func addCostSummary(s *mcp.Server, reg *clusters.Registry) {
@@ -85,7 +87,8 @@ func addCostSummary(s *mcp.Server, reg *clusters.Registry) {
 		Description: "Summarise cluster cost in USD over whole UTC days, from OpenCost-style allocations: " +
 			"total cost split into GPU, CPU, RAM, storage and network, the cost of idle capacity (namespace __idle__) and its share of the total, " +
 			"and each namespace's cost split into GPU, CPU, RAM, storage and network, highest first. " +
-			"daysWithData can be lower than windowDays if history is short. Window defaults to 7 days.",
+			"daysWithData can be lower than windowDays if history is short. " +
+			"note, when present, says what the figures do not include; pass it on with them. Window defaults to 7 days.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, forCluster(reg, costSummaryHandler))
 }
@@ -112,6 +115,9 @@ func costSummaryHandler(b backend.Backend) mcp.ToolHandlerFor[CostSummaryInput, 
 		}
 
 		out := CostSummaryOutput{Currency: "USD", From: from, To: to, WindowDays: days, Namespaces: []NamespaceCost{}}
+		if e, ok := b.(backend.CostEstimator); ok {
+			out.Note = e.CostNote()
+		}
 		byNS := make(map[string]*NamespaceCost)
 		dates := make(map[time.Time]bool)
 		for _, a := range allocs {

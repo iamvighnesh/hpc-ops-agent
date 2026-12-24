@@ -87,6 +87,9 @@ func TestParse(t *testing.T) {
     prometheus:
       url: https://prometheus.example.com
       labels: {cluster: aks-uksouth-train}
+    opencost:
+      url: http://opencost.opencost.svc:9003
+      cluster: aks-uksouth-train
     provider: Azure
     region: UK South
   - name: scenario-default
@@ -103,6 +106,9 @@ func TestParse(t *testing.T) {
 	if p := entries[0].Prometheus; p == nil || p.Labels["cluster"] != "aks-uksouth-train" {
 		t.Errorf("prometheus = %+v, want the cluster label", p)
 	}
+	if o := entries[0].OpenCost; o == nil || o.Cluster != "aks-uksouth-train" {
+		t.Errorf("opencost = %+v, want the cluster", o)
+	}
 	wantInfo := Info{Name: "scenario-default", Source: "fake", Simulated: true}
 	if entries[1].Info() != wantInfo {
 		t.Errorf("Info() = %+v, want %+v", entries[1].Info(), wantInfo)
@@ -116,6 +122,8 @@ func TestParse(t *testing.T) {
 		"fake with kube field":  "clusters:\n  - name: a\n    backend: fake\n    scenario: default\n    kubeconfigContext: x\n",
 		"fake with prometheus":  "clusters:\n  - name: a\n    backend: fake\n    scenario: default\n    prometheus: {url: http://p:9090}\n",
 		"bad prometheus url":    "clusters:\n  - name: a\n    backend: kube\n    prometheus: {url: p:9090}\n",
+		"fake with opencost":    "clusters:\n  - name: a\n    backend: fake\n    scenario: default\n    opencost: {url: http://o:9003}\n",
+		"bad opencost url":      "clusters:\n  - name: a\n    backend: kube\n    opencost: {url: o:9003}\n",
 		"kube with scenario":    "clusters:\n  - name: a\n    backend: kube\n    scenario: default\n",
 	}
 	for name, data := range bad {
