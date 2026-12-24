@@ -1,7 +1,7 @@
 name: release
 
 # A version tag publishes the image and the Helm chart to GHCR, once the same checks as on
-# main have passed for the tagged commit.
+# pull requests have passed for the tagged commit.
 on:
   push:
     tags: ["v*.*.*"]

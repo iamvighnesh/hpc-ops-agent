@@ -1,17 +1,8 @@
 name: package
 
+# Pull requests are checked as they would look after the merge, so main has no run of its own.
 on:
   pull_request:
-    paths:
-      - "agent/**"
-      - "mcp-server/**"
-      - "web/**"
-      - "deploy/**"
-      - "Dockerfile"
-      - ".dockerignore"
-      - ".github/workflows/package.yml"
-  push:
-    branches: [main]
     paths:
       - "agent/**"
       - "mcp-server/**"
