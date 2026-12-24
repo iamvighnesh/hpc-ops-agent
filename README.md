@@ -11,7 +11,7 @@ An AI agent that answers operations questions about Kubernetes-based HPC and GPU
 | `mcp-server` | Go | MCP server exposing read-only cluster tools, with a live Kubernetes backend and a deterministic fake backend |
 | `agent` | Python | Orchestrator with two sub-agents and a provider-agnostic model interface |
 | `web` | TypeScript | React UI: fleet overview, cluster scope, streamed answers, past chats, settings and OpenID Connect sign-in |
-| `deploy` | YAML, shell | Helm chart for the app, and a local kind cluster with simulated GPU and spot nodes (KWOK) and Kueue; OpenCost later |
+| `deploy` | YAML, shell | Helm chart for the app, and a local kind cluster with simulated GPU and spot nodes (KWOK), Kueue, Prometheus and OpenCost |
 
 ## Development
 
@@ -28,7 +28,7 @@ uv sync
 uv run pytest
 ```
 
-The MCP server reads a simulated scenario by default. With `-backend kube` it reads the cluster in the current kubeconfig context instead: nodes are grouped into pools by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), GPUs are the `nvidia.com/gpu` resource, and the job queue comes from Kueue's `v1beta2` ClusterQueues, LocalQueues, Workloads and ResourceFlavors, with each flavor's free GPUs counted on the Ready nodes that carry its node labels. Cost, GPU utilisation and spot eviction data are not read from a cluster yet, so those tools return an error in kube mode, and `list_clusters` names them in the cluster's `unavailableTools`.
+The MCP server reads a simulated scenario by default. With `-backend kube` it reads the cluster in the current kubeconfig context instead: nodes are grouped into pools by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), GPUs are the `nvidia.com/gpu` resource, and the job queue comes from Kueue's `v1beta2` ClusterQueues, LocalQueues, Workloads and ResourceFlavors, with each flavor's free GPUs counted on the Ready nodes that carry its node labels. GPU utilisation needs Prometheus and cost needs OpenCost, both set per cluster in a clusters file ([docs/deployment.md](docs/deployment.md#gpu-utilisation)). Spot eviction history is not read from a cluster yet. A tool without its data returns an error, and `list_clusters` names it in the cluster's `unavailableTools`.
 
 ### Several clusters
 
@@ -80,7 +80,7 @@ The runs endpoints read the file that `--record` names, or PostgreSQL when `HPC_
 | A spot pool's eviction risk band is high | Medium |
 | A node pool has NotReady nodes | Medium |
 
-Each item carries a suggested question for `POST /api/ask`, scoped to its cluster. A card's health is the worst item's severity, or `unknown` when a tool fails; tools the backend does not offer yet, such as cost on kube, are listed in `notCovered` instead. `GET /api/fleet` returns 503 with `Retry-After` until the first sweep ends.
+Each item carries a suggested question for `POST /api/ask`, scoped to its cluster. A card's health is the worst item's severity, or `unknown` when a tool fails; tools the backend does not offer yet, such as spot eviction risk on kube, are listed in `notCovered` instead. `GET /api/fleet` returns 503 with `Retry-After` until the first sweep ends.
 
 ```bash
 cd agent
@@ -95,7 +95,7 @@ curl -N localhost:8000/api/ask -H 'content-type: application/json' \
 
 | Cluster | kubectl context | Mirrors | What it holds |
 |---|---|---|---|
-| `hpc-ops` | `kind-hpc-ops` | default scenario | Two real system nodes, ten simulated GPU nodes in the `gpu-ondemand` and `gpu-spot` pools with `gpu-spot-6` never Ready, Kueue with the `gpu-training` and `gpu-inference` ClusterQueues, Jobs that Kueue admits or leaves pending as in the scenario, and Prometheus with fake GPU metrics |
+| `hpc-ops` | `kind-hpc-ops` | default scenario | Two real system nodes, ten simulated GPU nodes in the `gpu-ondemand` and `gpu-spot` pools with `gpu-spot-6` never Ready, Kueue with the `gpu-training` and `gpu-inference` ClusterQueues, Jobs that Kueue admits or leaves pending as in the scenario, Prometheus with fake GPU metrics, and OpenCost with made-up prices and a week of history |
 | `hpc-ops-dev` | `kind-hpc-ops-dev` | quiet scenario | Two real system nodes, two simulated on-demand GPU nodes, the `dev` ClusterQueue with 16 GPUs of quota and two admitted Jobs; nothing pending |
 
 ```bash
@@ -116,18 +116,21 @@ To ask the agent about these clusters instead of the embedded scenarios, pass `m
 (cd mcp-server && go build -o bin/hpc-ops-mcp ./cmd/server)
 export HPC_OPS_MCP_SERVER="$PWD/mcp-server/bin/hpc-ops-mcp"
 kubectl --context kind-hpc-ops -n hpc-ops-metrics port-forward svc/prometheus 9091:9090 >/dev/null &
+kubectl --context kind-hpc-ops -n hpc-ops-metrics port-forward svc/opencost 9003:9003 >/dev/null &
 cd agent
 uv run hpc-ops ask "Why is rl-sweep-1 still pending?" --clusters ../mcp-server/fleet.kind.yaml --cluster kind-hpc-ops
 uv run hpc-ops serve --clusters ../mcp-server/fleet.kind.yaml
 ```
 
-Cost and spot eviction tools return an error on this backend, so answers that need them say the data is not available. `serve` runs the API that the [web UI](web/README.md) uses, for both clusters.
+The spot eviction tool returns an error on this backend, so answers that need it say the data is not available. `serve` runs the API that the [web UI](web/README.md) uses, for both clusters.
 
-The sweep skips those two tools on these clusters, so their cards list them as not covered.
+The sweep skips that tool on these clusters, so their cards list it as not covered.
 
 GPU utilisation comes from Prometheus, for clusters whose entry in the clusters file has a `prometheus` setting ([docs/deployment.md](docs/deployment.md#gpu-utilisation)). On `hpc-ops`, Run:ai's [fake-gpu-operator](https://github.com/run-ai/fake-gpu-operator) publishes the default scenario's numbers under the metric names that NVIDIA's dcgm-exporter had before version 4.9, so the queries are real and the numbers are not. The numbers come from annotations on the jobs in `deploy/cluster/jobs/admitted`. `hpc-ops-dev` has no Prometheus, so GPU utilisation is not covered there.
 
-`make dev` does all of the above in one command: it runs `make up`, forwards Prometheus to port 9091, builds the MCP server, starts `hpc-ops serve` with `fleet.kind.yaml` in the background, waits for the API to answer, and runs the web UI in the foreground. Ctrl+C stops them all. It also needs Go, uv and npm, and model credentials (`ant auth login` or `ANTHROPIC_API_KEY`). `bash deploy/dev.sh mcp-server/fleet.example.yaml` runs the same stack against the five simulated clusters, with no Docker or kind. Run records go to `agent/runs/runs.jsonl`. With `make dev DB=postgres` they go to a PostgreSQL container instead, and with `make dev DB=cnpg` to PostgreSQL run by the CloudNativePG operator in the `hpc-ops` kind cluster ([docs/postgres-hosting.md](docs/postgres-hosting.md)).
+Costs come from [OpenCost](https://opencost.io/), for clusters with an `opencost` setting ([docs/deployment.md](docs/deployment.md#cost)). On `hpc-ops`, OpenCost and its arithmetic are real, but the prices are made up, at 3 USD per GPU hour like the scenario. The cost tool reports whole past UTC days, which a new cluster does not have, so `make up` also writes seven days of history into Prometheus, as if the jobs had run all week. GPU costs then match the default scenario. CPU and memory costs do not: the jobs request neither, so OpenCost counts both as idle. `make up` writes the history again on every run, so run it again when the cluster is a day or more old. `hpc-ops-dev` has no OpenCost.
+
+`make dev` does all of the above in one command: it runs `make up`, forwards Prometheus to port 9091 and OpenCost to port 9003, builds the MCP server, starts `hpc-ops serve` with `fleet.kind.yaml` in the background, waits for the API to answer, and runs the web UI in the foreground. Ctrl+C stops them all. It also needs Go, uv and npm, and model credentials (`ant auth login` or `ANTHROPIC_API_KEY`). `bash deploy/dev.sh mcp-server/fleet.example.yaml` runs the same stack against the five simulated clusters, with no Docker or kind. Run records go to `agent/runs/runs.jsonl`. With `make dev DB=postgres` they go to a PostgreSQL container instead, and with `make dev DB=cnpg` to PostgreSQL run by the CloudNativePG operator in the `hpc-ops` kind cluster ([docs/postgres-hosting.md](docs/postgres-hosting.md)).
 
 ## Deployment
 

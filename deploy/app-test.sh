@@ -65,6 +65,33 @@ assert titles == ["eval-e averages 12% GPU utilisation"], titles
   ok "the pod reads GPU utilisation from Prometheus"
 fi
 
+# No sweep reads costs, so call the tool in the pod, the way a question would.
+if kubectl -n hpc-ops-metrics get service opencost >/dev/null 2>&1; then
+  kubectl -n "$NAMESPACE" exec -i "deployment/$RELEASE" -- python - "$CONTEXT" <<'PY' \
+    || fail "the pod did not read costs from OpenCost"
+import asyncio, json, os, sys
+from hpc_ops.mcp_tools import McpTools
+
+async def main():
+    args = ["-clusters", "/etc/hpc-ops/config/clusters.yaml"]
+    async with McpTools(os.environ["HPC_OPS_MCP_SERVER"], args) as tools:
+        for _ in range(24):  # Prometheus takes up to a minute to pick up a new history
+            out = await tools.call("get_cost_summary", {"cluster": sys.argv[1]})
+            if not out.is_error and json.loads(out.text)["daysWithData"] == 7:
+                break
+            await asyncio.sleep(5)
+    print("     ", out.text)
+    assert not out.is_error, "the tool failed"
+    cost = json.loads(out.text)
+    assert cost["daysWithData"] == 7, "less than a week of costs; run make up again"
+    assert cost["gpuCost"] == 40320, "the GPU cost is not the scenario's"
+    assert "estimates" in cost["note"], "no note about estimates"
+
+asyncio.run(main())
+PY
+  ok "the pod reads costs from OpenCost"
+fi
+
 account="system:serviceaccount:$NAMESPACE:$RELEASE"
 can() { kubectl auth can-i "$@" --all-namespaces --as "$account" 2>/dev/null || true; }
 [ "$(can list pods)" = yes ] || fail "the service account cannot list pods"

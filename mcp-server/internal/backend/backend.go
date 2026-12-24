@@ -66,6 +66,12 @@ type Partial interface {
 	Unavailable() []Data
 }
 
+// CostEstimator is implemented by a Backend whose costs are not billed amounts.
+type CostEstimator interface {
+	// CostNote says where the costs come from and what they can miss.
+	CostNote() string
+}
+
 // Backend is the read-only data source behind every tool.
 type Backend interface {
 	// Now is the backend's current time. Tools use it instead of time.Now,

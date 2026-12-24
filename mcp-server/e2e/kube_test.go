@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -23,6 +24,7 @@ import (
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/fake"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/backend/kube"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/clusters"
+	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/opencost"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/prom"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/internal/tools"
 	"github.com/iamvighnesh/hpc-ops-agent/mcp-server/scenarios"
@@ -182,13 +184,13 @@ func TestJobQueueMatchesTheDefaultScenario(t *testing.T) {
 	}
 }
 
-// forwardPrometheus runs kubectl port-forward to the cluster's Prometheus for
-// the length of the test and returns a client for it.
-func forwardPrometheus(t *testing.T, kubeContext string) *prom.Client {
+// forward runs kubectl port-forward to a service in hpc-ops-metrics for the
+// length of the test and returns its local URL.
+func forward(t *testing.T, kubeContext, service, port string) string {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, "kubectl", "--context", kubeContext, "-n", "hpc-ops-metrics",
-		"port-forward", "svc/prometheus", ":9090")
+		"port-forward", "svc/"+service, ":"+port)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -201,7 +203,7 @@ func forwardPrometheus(t *testing.T, kubeContext string) *prom.Client {
 		cancel()
 		_ = cmd.Wait() // killed, so it always fails
 	})
-	// The first line is: Forwarding from 127.0.0.1:PORT -> 9090
+	// The first line is: Forwarding from 127.0.0.1:LOCAL -> PORT
 	line, err := bufio.NewReader(stdout).ReadString('\n')
 	if err != nil {
 		t.Fatalf("kubectl port-forward: %v", err)
@@ -210,16 +212,12 @@ func forwardPrometheus(t *testing.T, kubeContext string) *prom.Client {
 	if len(fields) < 3 {
 		t.Fatalf("kubectl port-forward printed %q", line)
 	}
-	client, err := prom.New(prom.Config{URL: "http://" + fields[2]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client
+	return "http://" + fields[2]
 }
 
-// Pod annotations in deploy/cluster/jobs repeat the scenario's numbers, and
-// fake-gpu-operator turns them into dcgm-exporter metrics.
-func TestGPUUsageMatchesTheDefaultScenario(t *testing.T) {
+// defaultScenario is the scenario that the hpc-ops cluster mirrors.
+func defaultScenario(t *testing.T) *fake.Backend {
+	t.Helper()
 	data, err := scenarios.Read("default")
 	if err != nil {
 		t.Fatal(err)
@@ -228,11 +226,21 @@ func TestGPUUsageMatchesTheDefaultScenario(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := scenario.GPUUsage(context.Background())
+	return scenario
+}
+
+// Pod annotations in deploy/cluster/jobs repeat the scenario's numbers, and
+// fake-gpu-operator turns them into dcgm-exporter metrics.
+func TestGPUUsageMatchesTheDefaultScenario(t *testing.T) {
+	want, err := defaultScenario(t).GPUUsage(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := kube.NewFromKubeconfig("", "kind-hpc-ops", kube.Options{Prometheus: forwardPrometheus(t, "kind-hpc-ops")})
+	client, err := prom.New(prom.Config{URL: forward(t, "kind-hpc-ops", "prometheus", "9090")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := kube.NewFromKubeconfig("", "kind-hpc-ops", kube.Options{Prometheus: client})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,6 +267,54 @@ func TestGPUUsageMatchesTheDefaultScenario(t *testing.T) {
 	want = slices.SortedFunc(slices.Values(want), byName)
 	if !slices.Equal(got, want) {
 		t.Errorf("GPUUsage() =\n%+v, want\n%+v", got, want)
+	}
+}
+
+// gpuCosts sums the GPU cost of a week per namespace, in cents, and counts the days.
+func gpuCosts(t *testing.T, b backend.Backend) (map[string]float64, int, error) {
+	t.Helper()
+	to := b.Now().Truncate(24 * time.Hour)
+	allocs, err := b.CostAllocations(context.Background(), to.AddDate(0, 0, -7), to)
+	costs, days := map[string]float64{}, map[time.Time]bool{}
+	for _, a := range allocs {
+		costs[a.Namespace] += a.GPUCost
+		days[a.Date] = true
+	}
+	for ns, cost := range costs {
+		costs[ns] = math.Round(cost*100) / 100
+		if costs[ns] == 0 {
+			delete(costs, ns) // system namespaces, which use no GPUs
+		}
+	}
+	return costs, len(days), err
+}
+
+// OpenCost prices the simulated GPUs at the scenario's rate, over a history
+// that deploy/opencost.sh writes. CPU and memory differ from the scenario: the
+// jobs request none, so their whole cost is idle.
+func TestGPUCostsMatchTheDefaultScenario(t *testing.T) {
+	want, _, err := gpuCosts(t, defaultScenario(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := opencost.New(opencost.Config{URL: forward(t, "kind-hpc-ops", "opencost", "9003")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := kube.NewFromKubeconfig("", "kind-hpc-ops", kube.Options{OpenCost: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Prometheus takes up to a minute to pick up the history.
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(5 * time.Second) {
+		got, days, err := gpuCosts(t, b)
+		if err == nil && days == 7 && maps.Equal(got, want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GPU costs = %v over %d days, error %v; want %v over 7 days. make up writes the history, so run it again after a day", got, days, err, want)
+		}
 	}
 }
 

@@ -32,6 +32,11 @@ kubeconfigSecret: ""
 # prometheus: {url: https://prometheus.example.com, tokenFile: /etc/hpc-ops/prometheus-tokens/train}
 prometheusTokenSecret: ""
 
+# Secret with bearer tokens for OpenCost APIs that need one, mounted at
+# /etc/hpc-ops/opencost-tokens. A cluster entry above then sets, for example,
+# opencost: {url: https://opencost.example.com, tokenFile: /etc/hpc-ops/opencost-tokens/train}
+opencostTokenSecret: ""
+
 # Sign-in with an OpenID Connect provider (docs/sign-in.md). While issuer is empty,
 # sign-in is off: the app listens only inside its pod, no Service is created, and
 # kubectl port-forward is the way in.

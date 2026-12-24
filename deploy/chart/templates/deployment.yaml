@@ -140,6 +140,9 @@ spec:
             {{- if .Values.prometheusTokenSecret }}
             - {name: prometheus-tokens, mountPath: /etc/hpc-ops/prometheus-tokens, readOnly: true}
             {{- end }}
+            {{- if .Values.opencostTokenSecret }}
+            - {name: opencost-tokens, mountPath: /etc/hpc-ops/opencost-tokens, readOnly: true}
+            {{- end }}
             {{- if and .Values.database.url .Values.database.caSecret.name }}
             - {name: db-ca, mountPath: /etc/hpc-ops/db-ca, readOnly: true}
             {{- end }}
@@ -162,6 +165,12 @@ spec:
         {{- end }}
         {{- with .Values.prometheusTokenSecret }}
         - name: prometheus-tokens
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+        {{- end }}
+        {{- with .Values.opencostTokenSecret }}
+        - name: opencost-tokens
           secret:
             secretName: {{ . }}
             defaultMode: 0440

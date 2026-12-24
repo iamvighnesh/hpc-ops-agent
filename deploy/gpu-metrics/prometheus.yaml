@@ -7,6 +7,8 @@ metadata:
   name: prometheus
   namespace: hpc-ops-metrics
 spec:
+  # One pod at a time, so deploy/opencost.sh never reaches the one being replaced.
+  strategy: {type: Recreate}
   selector:
     matchLabels: {app: prometheus}
   template:
@@ -25,14 +27,14 @@ spec:
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
-            - --storage.tsdb.retention.time=6h
+            - --storage.tsdb.retention.time=9d
           ports:
             - {name: http, containerPort: 9090}
           readinessProbe:
             httpGet: {path: /-/ready, port: http}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 512Mi}
+            limits: {memory: 1Gi}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

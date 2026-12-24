@@ -59,6 +59,14 @@ for want in "url: https://prometheus.example.com" "mountPath: /etc/hpc-ops/prome
 done
 echo "ok   Prometheus address and tokens"
 
+costs="$(render --set 'clusters[0].name=train,clusters[0].backend=kube' \
+  --set 'clusters[0].opencost.url=https://opencost.example.com' \
+  --set 'clusters[0].opencost.cluster=train' --set opencostTokenSecret=opencost)"
+for want in "url: https://opencost.example.com" "mountPath: /etc/hpc-ops/opencost-tokens"; do
+  grep -qF -- "$want" <<<"$costs" || { echo "FAIL opencost settings render no '$want'" >&2; exit 1; }
+done
+echo "ok   OpenCost address and tokens"
+
 refuses "needs auth.issuer, auth.clientId and auth.audience" --set auth.issuer=https://idp.example.com
 refuses "ingress needs sign-in" --set ingress.enabled=true,ingress.host=hpcops.example.com
 refuses "ingress.enabled needs ingress.host" --set "$SIGN_IN" --set ingress.enabled=true

@@ -11,6 +11,7 @@ flowchart LR
     end
     M -->|list only| K[Kubernetes API]
     M -->|PromQL| G[Prometheus]
+    M -->|HTTP| O[OpenCost]
     A --> D[(PostgreSQL)]
     A --> L[Anthropic API]
     A --> P[OIDC provider]
@@ -135,7 +136,7 @@ GitHub creates each new package as private. After the first release, both packag
 
 - **In the cluster:** its ClusterRole has one verb, `list`, on nodes, pods, and Kueue's ClusterQueues, LocalQueues, ResourceFlavors and Workloads. It cannot read Secrets, use `exec`, or change anything. Pod specs can hold plain-text environment values, and the role can list those specs, although no tool returns them.
 - **On the node:** it runs as user 65532 with a read-only root file system, no Linux capabilities, no privilege escalation and the default seccomp profile, which is meant to fit the `restricted` Pod Security Standard.
-- **On the network:** it needs outbound HTTPS to `api.anthropic.com` and the identity provider, and access to PostgreSQL, the Kubernetes API and, for GPU utilisation, Prometheus. The chart ships no NetworkPolicy, because the right one depends on the cluster's network plugin.
+- **On the network:** it needs outbound HTTPS to `api.anthropic.com` and the identity provider, and access to PostgreSQL, the Kubernetes API and, where they are set up, Prometheus for GPU utilisation and OpenCost for cost. The chart ships no NetworkPolicy, because the right one depends on the cluster's network plugin.
 
 `rbac.create: false` leaves the role out when RBAC is managed elsewhere.
 
@@ -194,6 +195,36 @@ How the numbers come about:
 
 Not covered: GPUs split with MIG, which report no utilisation through these metrics and show up as `unmeasured`, and GPUs that several pods share. A job that has just started can look underutilised while it loads its data.
 
+## Cost
+
+`get_cost_summary` reads [OpenCost](https://opencost.io/), which must already run in or next to the cluster with its own Prometheus. The chart does not install it.
+
+```yaml
+clusters:
+  - name: train-uksouth
+    backend: kube
+    opencost:
+      url: http://opencost.opencost.svc:9003
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `url` | Base URL of the OpenCost API, port 9003 by default. The UI on port 9090 does not work |
+| `tokenFile` | Optional file with a bearer token, for an API behind a proxy that asks for one. Needs an `https` URL. The chart mounts the Secret named in `opencostTokenSecret` at `/etc/hpc-ops/opencost-tokens` |
+| `cluster` | Optional OpenCost cluster ID. Needed only when one OpenCost covers several clusters; without it the tool then fails instead of adding their costs together |
+
+What the figures mean:
+
+- **Estimates, not a bill:** OpenCost multiplies resource use by the prices it is set up with. By default those are on-demand list prices, so negotiated discounts and reservations may be missing. The tool passes this on in its `note`.
+- **GPU prices:** these deserve a check before anyone relies on the total, because GPUs dominate it. `gpuCost` divided by the GPU hours of a day should give the price that is really paid per GPU hour. OpenCost's custom pricing settings correct it.
+- **Currency:** the tool reports USD. OpenCost does not say which currency its prices are in, so it must be set up with USD prices.
+- **Days:** whole UTC days before today. A day when OpenCost was installed or down for some hours counts as a day with data, although its cost is too low.
+- **Idle:** the cost of capacity that no pod requested, in the namespace `__idle__`. OpenCost charges a pod for the larger of what it requests and what it uses, so a pod that holds a GPU without using it is not idle here. GPU utilisation shows that.
+- **Network:** includes load balancers.
+- **Left out:** the managed control plane's fee and anything outside the cluster, such as storage accounts and egress that OpenCost is not set up to measure.
+
+A request for many days on a large cluster can take a while, because OpenCost computes each day from Prometheus. The tool gives up after two minutes.
+
 ## Run records and replicas
 
 | Setup | What happens to runs |
@@ -207,7 +238,8 @@ A replaced pod gets `terminationGracePeriodSeconds` (120 by default) to finish r
 
 ## Known gaps
 
-- Cost and spot eviction history are not available from real clusters yet. The fleet view lists them as not covered, and answers that need them say so.
+- Spot eviction history is not available from real clusters yet. The fleet view lists it as not covered, and answers that need it say so.
+- Costs are OpenCost estimates, not the cloud bill ([Cost](#cost)).
 - The published image and chart are not signed.
 - An Ingress controller may cut a long answer short. The API sends a keep-alive comment while a question runs and asks nginx not to buffer, but a controller with a hard limit on request time needs that limit raised.
 
@@ -222,5 +254,8 @@ A replaced pod gets `terminationGracePeriodSeconds` (120 by default) to finish r
 | Fleet card is `unknown` | A tool failed. For "forbidden", check the ClusterRoleBinding; without Kueue in the cluster, the queue tool fails |
 | GPU utilisation fails with "no DCGM GPU metrics" | Prometheus does not scrape dcgm-exporter, or `prometheus.labels` matches nothing |
 | Every workload is listed as `unmeasured` | The metrics name no pods, or different ones; see [GPU utilisation](#gpu-utilisation) |
+| Cost fails with "no costs for these days" | OpenCost has not stored a whole UTC day yet, or `opencost.cluster` matches nothing |
+| Cost fails with "not an allocation API response" | `opencost.url` points at the OpenCost UI (port 9090) instead of the API (port 9003) |
+| Cost fails with "HTTP 500" | OpenCost cannot reach its Prometheus; its log has the details |
 | Questions end with "no Anthropic credentials" | `model.apiKeySecret` is not set |
 | Service has no endpoints | The pod is not ready; `kubectl describe pod` shows the failing probe |

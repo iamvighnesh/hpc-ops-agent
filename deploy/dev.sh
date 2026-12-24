@@ -105,18 +105,23 @@ if [ "$DB" = cnpg ]; then
   export HPC_OPS_DATABASE_URL="postgresql://hpcops@127.0.0.1:5434/hpcops?sslmode=require"
 fi
 
-# fleet.kind.yaml reads the hpc-ops cluster's GPU metrics through this port.
-if grep -q '127\.0\.0\.1:9091' "$ROOT/$CLUSTERS"; then
+# forward_metrics makes a service of the hpc-ops cluster reachable on LOCAL_PORT, when the
+# clusters file reads that port. fleet.kind.yaml does, for GPU metrics and costs.
+forward_metrics() {
+  local service="$1" local_port="$2" port="$3"
+  grep -q "127\.0\.0\.1:$local_port" "$ROOT/$CLUSTERS" || return 0
   command -v kubectl >/dev/null || { echo "dev.sh: kubectl is not installed" >&2; exit 1; }
-  if (exec 3<>"/dev/tcp/127.0.0.1/9091") 2>/dev/null; then
-    echo "dev.sh: port 9091 is already in use; stop the old port-forward first" >&2
+  if (exec 3<>"/dev/tcp/127.0.0.1/$local_port") 2>/dev/null; then
+    echo "dev.sh: port $local_port is already in use; stop the old port-forward first" >&2
     exit 1
   fi
-  log "forwarding Prometheus to 127.0.0.1:9091"
-  kubectl --context kind-hpc-ops -n hpc-ops-metrics port-forward svc/prometheus 9091:9090 >/dev/null &
+  log "forwarding $service to 127.0.0.1:$local_port"
+  kubectl --context kind-hpc-ops -n hpc-ops-metrics port-forward "svc/$service" "$local_port:$port" >/dev/null &
   children+=($!)
-  wait_for_port 9091
-fi
+  wait_for_port "$local_port"
+}
+forward_metrics prometheus 9091 9090
+forward_metrics opencost 9003 9003
 
 log "building the MCP server"
 (cd "$ROOT/mcp-server" && go build -o bin/hpc-ops-mcp ./cmd/server)
