@@ -160,6 +160,7 @@ func kubeBackend(e clusters.Entry) (backend.Backend, error) {
 			return nil, err
 		}
 		opts.Prometheus = client
+		opts.SpotEvictions = e.Prometheus.SpotEvictions
 	}
 	if e.OpenCost != nil {
 		client, err := opencost.New(*e.OpenCost)

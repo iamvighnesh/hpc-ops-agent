@@ -105,6 +105,9 @@
               "tokenFile": {
                 "type": "string"
               },
+              "spotEvictions": {
+                "type": "boolean"
+              },
               "labels": {
                 "type": "object",
                 "additionalProperties": {

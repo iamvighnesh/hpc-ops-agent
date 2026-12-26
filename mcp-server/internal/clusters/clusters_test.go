@@ -87,6 +87,7 @@ func TestParse(t *testing.T) {
     prometheus:
       url: https://prometheus.example.com
       labels: {cluster: aks-uksouth-train}
+      spotEvictions: true
     opencost:
       url: http://opencost.opencost.svc:9003
       cluster: aks-uksouth-train
@@ -103,8 +104,8 @@ func TestParse(t *testing.T) {
 	if len(entries) != 2 || entries[0].KubeconfigContext != "aks-uksouth-train" || entries[1].Scenario != "default" {
 		t.Fatalf("entries = %+v", entries)
 	}
-	if p := entries[0].Prometheus; p == nil || p.Labels["cluster"] != "aks-uksouth-train" {
-		t.Errorf("prometheus = %+v, want the cluster label", p)
+	if p := entries[0].Prometheus; p == nil || p.Labels["cluster"] != "aks-uksouth-train" || !p.SpotEvictions {
+		t.Errorf("prometheus = %+v, want the cluster label and spot evictions", p)
 	}
 	if o := entries[0].OpenCost; o == nil || o.Cluster != "aks-uksouth-train" {
 		t.Errorf("opencost = %+v, want the cluster", o)

@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,9 +41,12 @@ type SpotPoolRisk struct {
 // SpotEvictionRiskOutput lists every spot pool with its risk.
 type SpotEvictionRiskOutput struct {
 	ClusterField
-	AsOf        time.Time      `json:"asOf"`
-	WindowHours int            `json:"windowHours"`
-	Pools       []SpotPoolRisk `json:"pools"`
+	AsOf        time.Time `json:"asOf"`
+	WindowHours int       `json:"windowHours"`
+	// HoursWithData is set when evictions are recorded by something that may
+	// not have run for the whole window.
+	HoursWithData *float64       `json:"hoursWithData,omitempty"`
+	Pools         []SpotPoolRisk `json:"pools"`
 }
 
 func addSpotEvictionRisk(s *mcp.Server, reg *clusters.Registry) {
@@ -49,7 +54,9 @@ func addSpotEvictionRisk(s *mcp.Server, reg *clusters.Registry) {
 		Name: "get_spot_eviction_risk",
 		Description: "Estimate eviction risk for each spot node pool from recent evictions. " +
 			"Returns evictions in the window, evictions per node (evictionRate) and a risk band: " +
-			"low below 0.10, medium below 0.30, high otherwise. Window defaults to 24 hours.",
+			"low below 0.10, medium below 0.30, high otherwise. " +
+			"hoursWithData, when present, is how much of the window was recorded; " +
+			"when it is well below windowHours, say so, because evictions may be missing. Window defaults to 24 hours.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, forCluster(reg, spotEvictionRiskHandler))
 }
@@ -69,9 +76,19 @@ func spotEvictionRiskHandler(b backend.Backend) mcp.ToolHandlerFor[SpotEvictionR
 			return nil, SpotEvictionRiskOutput{}, fmt.Errorf("read node pools: %w", err)
 		}
 		now := b.Now()
-		events, err := b.SpotEvictions(ctx, now.Add(-time.Duration(window)*time.Hour))
+		since := now.Add(-time.Duration(window) * time.Hour)
+		events, err := b.SpotEvictions(ctx, since)
 		if err != nil {
 			return nil, SpotEvictionRiskOutput{}, fmt.Errorf("read spot evictions: %w", err)
+		}
+		out := SpotEvictionRiskOutput{AsOf: now, WindowHours: window, Pools: []SpotPoolRisk{}}
+		if r, ok := b.(backend.EvictionRecorder); ok {
+			recorded, err := r.EvictionHistory(ctx, since)
+			if err != nil {
+				return nil, SpotEvictionRiskOutput{}, fmt.Errorf("read spot eviction history: %w", err)
+			}
+			hours := round2(recorded.Hours())
+			out.HoursWithData = &hours
 		}
 
 		counts := make(map[string]int)
@@ -79,9 +96,15 @@ func spotEvictionRiskHandler(b backend.Backend) mcp.ToolHandlerFor[SpotEvictionR
 			counts[e.Pool]++
 		}
 
-		out := SpotEvictionRiskOutput{AsOf: now, WindowHours: window, Pools: []SpotPoolRisk{}}
+		// A live cluster knows a pool only by its nodes: one that lost them all
+		// is not listed, and a mixed one that lost its spot nodes is not spot.
+		for _, name := range slices.Sorted(maps.Keys(counts)) {
+			if !slices.ContainsFunc(pools, func(p backend.NodePoolStatus) bool { return p.Name == name }) {
+				pools = append(pools, backend.NodePoolStatus{Name: name, Spot: true})
+			}
+		}
 		for _, p := range pools {
-			if !p.Spot {
+			if !p.Spot && counts[p.Name] == 0 {
 				continue
 			}
 			rate := evictionRate(counts[p.Name], p.Nodes)

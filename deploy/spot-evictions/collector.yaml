@@ -1,0 +1,196 @@
+# Records spot evictions: an OpenTelemetry Collector that watches Kubernetes events and
+# publishes each eviction notice as a Prometheus series, because Kubernetes deletes events
+# after about an hour. The spot eviction tool reads the series from Prometheus.
+#
+# It fits real clusters as well as kind. Before applying it, set POOL_LABEL to the cluster's
+# poolLabel, and make Prometheus scrape port 8889 of the spot-evictions Service
+# (docs/deployment.md, "Spot evictions").
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spot-evictions
+  namespace: hpc-ops-metrics
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: hpc-ops-spot-evictions
+rules:
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list, watch]
+  # For the pool label of the node that an event names.
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: hpc-ops-spot-evictions
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: hpc-ops-spot-evictions}
+subjects:
+  - {kind: ServiceAccount, name: spot-evictions, namespace: hpc-ops-metrics}
+---
+# The k8s_attributes processor always watches pods. The config limits it to this namespace,
+# so it needs no access to the pods of others.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: spot-evictions
+  namespace: hpc-ops-metrics
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spot-evictions
+  namespace: hpc-ops-metrics
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: spot-evictions}
+subjects:
+  - {kind: ServiceAccount, name: spot-evictions, namespace: hpc-ops-metrics}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spot-evictions
+  namespace: hpc-ops-metrics
+data:
+  collector.yaml: |
+    receivers:
+      k8s_events: {}
+    processors:
+      # The receiver names the node that sent an event. The pool of the node that the event
+      # is about is needed, which can be another one.
+      transform/node:
+        log_statements:
+          - context: resource
+            conditions:
+              - resource.attributes["k8s.object.kind"] == "Node"
+            statements:
+              - set(resource.attributes["k8s.node.name"], resource.attributes["k8s.object.name"])
+      k8s_attributes:
+        filter:
+          namespace: hpc-ops-metrics
+        extract:
+          metadata: []
+          labels:
+            - {tag_name: pool, key: "${env:POOL_LABEL}", from: node}
+      # The counts carry the attributes they need. Without this, the events of each object
+      # would be counted apart under one metric name.
+      transform/counts:
+        metric_statements:
+          - context: resource
+            statements:
+              - keep_keys(resource.attributes, [])
+    connectors:
+      count:
+        logs:
+          # Any event at all shows that the watch works, so that "no evictions" can be told
+          # from "nobody was looking".
+          hpc_ops.events:
+            description: Kubernetes events seen, of any kind.
+          hpc_ops.spot_evictions:
+            description: Notices that a cloud provider is taking a spot node back, by node and time.
+            # PreemptScheduled: AKS. SpotInterrupted: Karpenter on AWS.
+            # SpotInterruption: AWS Node Termination Handler.
+            conditions:
+              - >-
+                resource.attributes["k8s.object.kind"] == "Node" and
+                IsMatch(attributes["k8s.event.reason"], "^(PreemptScheduled|SpotInterrupted|SpotInterruption)$")
+            attributes:
+              - key: k8s.node.name
+              - key: pool
+                default_value: ""
+              - key: k8s.event.start_time
+    exporters:
+      prometheus:
+        endpoint: 0.0.0.0:8889
+        # How long a series stays without new events. Long, so that quiet hours do not look
+        # like hours without a collector.
+        metric_expiration: 24h
+        without_scope_info: true
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+    service:
+      extensions: [health_check]
+      telemetry:
+        metrics: {level: none}
+      pipelines:
+        logs:
+          receivers: [k8s_events]
+          processors: [transform/node, k8s_attributes]
+          exporters: [count]
+        metrics:
+          receivers: [count]
+          processors: [transform/counts]
+          exporters: [prometheus]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spot-evictions
+  namespace: hpc-ops-metrics
+spec:
+  # Exactly one: a second replica would only record the same events again.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: spot-evictions}
+  template:
+    metadata:
+      labels: {app: spot-evictions}
+    spec:
+      serviceAccountName: spot-evictions
+      # Never on a spot node, or it could miss the eviction that stops it.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: karpenter.sh/capacity-type, operator: NotIn, values: [spot]}
+                  - {key: kubernetes.azure.com/scalesetpriority, operator: NotIn, values: [spot]}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-contrib:0.167.0
+          args: [--config=/etc/collector/collector.yaml]
+          env:
+            # The node label that names a node's pool; the same as poolLabel in the clusters
+            # file. On AKS node pools: kubernetes.azure.com/agentpool
+            - {name: POOL_LABEL, value: karpenter.sh/nodepool}
+          ports:
+            - {name: metrics, containerPort: 8889}
+            - {name: health, containerPort: 13133}
+          readinessProbe:
+            httpGet: {path: /, port: health}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/collector, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: spot-evictions}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spot-evictions
+  namespace: hpc-ops-metrics
+spec:
+  selector: {app: spot-evictions}
+  ports:
+    - {name: metrics, port: 8889, targetPort: metrics}

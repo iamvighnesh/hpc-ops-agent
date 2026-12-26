@@ -15,8 +15,8 @@ Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed
 | MCP server | Go | Built | Seven read-only tools behind a `Backend` interface, with a `fake` backend and a `kube` backend. One server reads several named clusters (`-clusters`), and every tool but `list_clusters` takes a `cluster` argument |
 | Image and Helm chart | Dockerfile, YAML | Built | One image with the API, the web UI and the MCP server, and a chart that runs it with read-only access to its cluster ([deployment.md](deployment.md)) |
 | Scenario YAML | YAML | Built | Data for the `fake` backend that makes eval runs and demos repeatable |
-| Local kind cluster | YAML, shell | Built | `make up`: kind, simulated GPU and spot nodes (KWOK), Kueue queues and ResourceFlavors, Prometheus with fake GPU metrics, and OpenCost with made-up prices and history |
-| Spot evictions on `kube` | | Planned | Spot eviction history for the `kube` backend |
+| Local kind cluster | YAML, shell | Built | `make up`: kind, simulated GPU and spot nodes (KWOK), Kueue queues and ResourceFlavors, Prometheus with fake GPU metrics and made-up spot evictions, and OpenCost with made-up prices and history |
+| Spot eviction recorder | YAML | Built | An OpenTelemetry Collector that keeps eviction notices from Kubernetes events in Prometheus ([deployment.md](deployment.md#spot-evictions)) |
 | Telemetry | Go and Python SDKs | Built | OpenTelemetry traces over OTLP/HTTP to Grafana LGTM (Tempo), plus a JSON Lines run record per agent run |
 
 ## MCP tools by backend
@@ -27,7 +27,7 @@ Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed
 | `get_cluster_summary` | Yes | Yes |
 | `get_nodepool_status` | Yes | Yes |
 | `get_job_queue` | Yes | Yes, from Kueue ClusterQueues, Workloads and ResourceFlavors |
-| `get_spot_eviction_risk` | Yes | Not yet: Kubernetes keeps no eviction history |
+| `get_spot_eviction_risk` | Yes | Yes, from Kubernetes events recorded in Prometheus, for clusters with `prometheus.spotEvictions` |
 | `get_cost_summary` | Yes | Yes, from OpenCost, for clusters with an `opencost` setting |
 | `get_gpu_utilization` | Yes | Yes, from dcgm-exporter metrics in Prometheus, for clusters with a `prometheus` setting |
 

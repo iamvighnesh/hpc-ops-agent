@@ -34,6 +34,10 @@ type Config struct {
 	// Labels are added to every selector. A server that holds several
 	// clusters' metrics needs the label that tells them apart.
 	Labels map[string]string `json:"labels,omitempty"`
+	// SpotEvictions says that the server scrapes the spot eviction recorder.
+	// The kube backend cannot find out by itself: without evictions, a missing
+	// recorder looks like a quiet week.
+	SpotEvictions bool `json:"spotEvictions,omitempty"`
 }
 
 var labelName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)

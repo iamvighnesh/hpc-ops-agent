@@ -3,10 +3,10 @@
 // It reads nodes and pods with client-go, and Kueue ClusterQueues, LocalQueues
 // and Workloads with Kueue's typed client. Node pools are the values of one
 // node label, by default Karpenter's karpenter.sh/nodepool. GPU usage comes
-// from Prometheus when Options.Prometheus is set, and costs from OpenCost when
-// Options.OpenCost is set. Spot eviction history is not read yet. A method
-// without its source returns ErrNotAvailable, so tools report an error instead
-// of mixing real and simulated data.
+// from Prometheus when Options.Prometheus is set, spot evictions too when
+// Options.SpotEvictions is, and costs from OpenCost when Options.OpenCost is
+// set. A method without its source returns ErrNotAvailable, so tools report an
+// error instead of mixing real and simulated data.
 package kube
 
 import (
@@ -29,8 +29,9 @@ import (
 
 // Compile-time checks of the interfaces *Backend satisfies.
 var (
-	_ backend.Backend       = (*Backend)(nil)
-	_ backend.CostEstimator = (*Backend)(nil)
+	_ backend.Backend          = (*Backend)(nil)
+	_ backend.CostEstimator    = (*Backend)(nil)
+	_ backend.EvictionRecorder = (*Backend)(nil)
 )
 
 // DefaultPoolLabel is the node label that names a node's pool unless
@@ -65,6 +66,9 @@ type Options struct {
 	// Prometheus holds the cluster's dcgm-exporter metrics. Nil makes
 	// GPUUsage return ErrNotAvailable.
 	Prometheus *prom.Client
+	// SpotEvictions says that Prometheus also holds the series of the spot
+	// eviction recorder. Without it SpotEvictions returns ErrNotAvailable.
+	SpotEvictions bool
 	// OpenCost holds the cluster's costs. Nil makes CostAllocations return
 	// ErrNotAvailable.
 	OpenCost *opencost.Client
@@ -98,11 +102,14 @@ func (b *Backend) ClusterName() string {
 	return b.opts.ClusterName
 }
 
-// Unavailable implements backend.Partial: spot eviction history is not
-// read yet, cost needs OpenCost, GPU usage Prometheus and Kueue data a Kueue
-// client.
+// Unavailable implements backend.Partial: spot evictions need the recorder's
+// series in Prometheus, cost needs OpenCost, GPU usage Prometheus and Kueue
+// data a Kueue client.
 func (b *Backend) Unavailable() []backend.Data {
-	missing := []backend.Data{backend.DataSpotEvictions}
+	var missing []backend.Data
+	if !b.recordsEvictions() {
+		missing = append(missing, backend.DataSpotEvictions)
+	}
 	if b.opts.OpenCost == nil {
 		missing = append(missing, backend.DataCost)
 	}
@@ -191,12 +198,6 @@ func (b *Backend) NodePools(ctx context.Context) ([]backend.NodePoolStatus, erro
 		out = append(out, status)
 	}
 	return out, nil
-}
-
-// SpotEvictions implements backend.Backend. Kubernetes keeps no eviction
-// history beyond short-lived events, so this needs another source.
-func (b *Backend) SpotEvictions(_ context.Context, _ time.Time) ([]backend.SpotEviction, error) {
-	return nil, fmt.Errorf("spot evictions: %w", ErrNotAvailable)
 }
 
 // CostAllocations implements backend.Backend.

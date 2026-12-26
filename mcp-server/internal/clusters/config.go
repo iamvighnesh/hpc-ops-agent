@@ -31,7 +31,8 @@ type Entry struct {
 	Kubeconfig        string `json:"kubeconfig,omitempty"`
 	KubeconfigContext string `json:"kubeconfigContext,omitempty"`
 	PoolLabel         string `json:"poolLabel,omitempty"`
-	// Prometheus holds the cluster's GPU metrics; nil leaves GPU use out.
+	// Prometheus holds the cluster's GPU metrics and, when it says so, spot
+	// evictions; nil leaves both out.
 	Prometheus *prom.Config `json:"prometheus,omitempty"`
 	// OpenCost holds the cluster's costs; nil leaves cost out.
 	OpenCost *opencost.Config `json:"opencost,omitempty"`
