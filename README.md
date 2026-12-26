@@ -60,6 +60,7 @@ Open <http://localhost:5173>. Every question is a real agent run and costs model
 | Sign-in with Microsoft Entra ID or another OpenID Connect provider | [docs/sign-in.md](docs/sign-in.md) |
 | Agent CLI, run records, prompt caching and tracing | [agent/README.md](agent/README.md) |
 | Web UI | [web/README.md](web/README.md) |
+| A mock customer engagement: discovery, success criteria, security review and delivery plan | [docs/engagement.md](docs/engagement.md) |
 
 ## Design principles
 
