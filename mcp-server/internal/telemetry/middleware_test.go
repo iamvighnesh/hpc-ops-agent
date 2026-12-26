@@ -2,9 +2,11 @@ package telemetry_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -153,15 +155,17 @@ func TestToolErrorMarksTheSpan(t *testing.T) {
 		t.Fatal("IsError = false, want true")
 	}
 	span := toolSpan(t, recorder)
-	if got := attrs(span)[telemetry.ErrorType]; got != "tool_error" {
-		t.Errorf("error.type = %q, want tool_error", got)
+	if got := attrs(span)[telemetry.ErrorType]; got != "_OTHER" {
+		t.Errorf("error.type = %q, want _OTHER", got)
 	}
 	if span.Status().Code != codes.Error {
 		t.Errorf("status = %v, want error", span.Status())
 	}
 }
 
-func TestProtocolErrorMarksTheSpan(t *testing.T) {
+// An unknown tool is the caller's mistake (-32602): the MCP conventions
+// record the code but do not count it as a server error.
+func TestCallerErrorIsRecordedButNotFailed(t *testing.T) {
 	session, recorder := connect(t)
 	if _, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "missing"}); err == nil {
 		t.Fatal("CallTool of an unknown tool succeeded, want an error")
@@ -176,11 +180,81 @@ func TestProtocolErrorMarksTheSpan(t *testing.T) {
 		t.Fatal("no tools/call missing span")
 	}
 	got := attrs(span)
-	if got[telemetry.ErrorType] == "" || got[telemetry.ResponseStatusCode] == "" {
-		t.Errorf("error.type %q and rpc.response.status_code %q should both be set", got[telemetry.ErrorType], got[telemetry.ResponseStatusCode])
+	if got[telemetry.StatusCode] != "-32602" {
+		t.Errorf("rpc.status_code = %q, want -32602", got[telemetry.StatusCode])
+	}
+	if _, ok := got[telemetry.ErrorType]; ok {
+		t.Errorf("error.type = %q, want unset", got[telemetry.ErrorType])
+	}
+	if span.Status().Code == codes.Error {
+		t.Errorf("status = %v, want unset", span.Status())
+	}
+}
+
+// serve runs one request through the middleware with a handler that
+// returns err, and returns the span it recorded.
+func serve(t *testing.T, ctx context.Context, err error) sdktrace.ReadOnlySpan {
+	t.Helper()
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	handler := telemetry.Middleware(tp)(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+		return nil, err
+	})
+	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+		Meta: mcp.Meta{"traceparent": traceparent},
+		Name: "echo",
+	}}
+	_, _ = handler(ctx, "tools/call", req)
+	ended := recorder.Ended()
+	if len(ended) != 1 {
+		t.Fatalf("got %d spans, want 1", len(ended))
+	}
+	return ended[0]
+}
+
+func TestServerErrorMarksTheSpan(t *testing.T) {
+	span := serve(t, context.Background(), &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "backend unavailable"})
+	got := attrs(span)
+	if got[telemetry.StatusCode] != "-32603" || got[telemetry.ErrorType] != "-32603" {
+		t.Errorf("rpc.status_code %q and error.type %q, want both -32603", got[telemetry.StatusCode], got[telemetry.ErrorType])
+	}
+	if span.Status().Code != codes.Error || span.Status().Description != "backend unavailable" {
+		t.Errorf("status = %v, want error with the JSON-RPC message", span.Status())
+	}
+}
+
+func TestGoErrorMarksTheSpan(t *testing.T) {
+	span := serve(t, context.Background(), errors.New("boom"))
+	if got := attrs(span)[telemetry.ErrorType]; got != "*errors.errorString" {
+		t.Errorf("error.type = %q, want *errors.errorString", got)
+	}
+	if _, ok := attrs(span)[telemetry.StatusCode]; ok {
+		t.Error("rpc.status_code is set for an error without a JSON-RPC code")
 	}
 	if span.Status().Code != codes.Error {
 		t.Errorf("status = %v, want error", span.Status())
+	}
+}
+
+func TestAmbientSpanIsLinked(t *testing.T) {
+	ambient := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID{1},
+		SpanID:  trace.SpanID{2},
+	})
+	ctx := trace.ContextWithSpanContext(context.Background(), ambient)
+	span := serve(t, ctx, nil)
+	if got := span.Parent().SpanID().String(); got != parentID {
+		t.Errorf("parent = %s, want %s from traceparent", got, parentID)
+	}
+	links := span.Links()
+	if len(links) != 1 || !links[0].SpanContext.Equal(ambient) {
+		t.Errorf("links = %v, want one to the ambient span", links)
+	}
+}
+
+func TestNoLinkWithoutAnAmbientSpan(t *testing.T) {
+	if links := serve(t, context.Background(), nil).Links(); len(links) != 0 {
+		t.Errorf("links = %v, want none", links)
 	}
 }
 

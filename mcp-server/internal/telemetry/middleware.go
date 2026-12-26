@@ -25,16 +25,17 @@ const (
 	OperationName        = "gen_ai.operation.name"
 	NetworkTransport     = "network.transport"
 	ErrorType            = "error.type"
-	ResponseStatusCode   = "rpc.response.status_code"
-	toolError            = "tool_error"
+	StatusCode           = "rpc.status_code"
+	toolError            = "_OTHER"
 	executeToolOperation = "execute_tool"
 )
 
 // Middleware returns receiving middleware that wraps each MCP request in a
 // SERVER span named "{method} {tool}" or "{method}". The span's parent is
 // the W3C trace context the client put in the request's _meta (SEP-414), so
-// the server's spans join the agent's trace. Pass nil to use the global
-// tracer provider.
+// the server's spans join the agent's trace. A span already in the
+// handler's context, if any, is added as a link, as the MCP conventions
+// recommend. Pass nil to use the global tracer provider.
 func Middleware(tp trace.TracerProvider) mcp.Middleware {
 	if tp == nil {
 		tp = otel.GetTracerProvider()
@@ -49,6 +50,7 @@ func Middleware(tp trace.TracerProvider) mcp.Middleware {
 			if mcp.HasParams(req) {
 				meta = req.GetParams().GetMeta()
 			}
+			ambient := trace.SpanContextFromContext(ctx)
 			ctx = propagator.Extract(ctx, metaCarrier(meta))
 
 			attrs := []attribute.KeyValue{
@@ -72,10 +74,14 @@ func Middleware(tp trace.TracerProvider) mcp.Middleware {
 				}
 			}
 
-			ctx, span := tracer.Start(ctx, name,
+			opts := []trace.SpanStartOption{
 				trace.WithSpanKind(trace.SpanKindServer),
 				trace.WithAttributes(attrs...),
-			)
+			}
+			if ambient.IsValid() && !ambient.Equal(trace.SpanContextFromContext(ctx)) {
+				opts = append(opts, trace.WithLinks(trace.Link{SpanContext: ambient}))
+			}
+			ctx, span := tracer.Start(ctx, name, opts...)
 			defer span.End()
 
 			result, err := next(ctx, method, req)
@@ -85,19 +91,34 @@ func Middleware(tp trace.TracerProvider) mcp.Middleware {
 	}
 }
 
-// recordOutcome marks the span as failed for a JSON-RPC error or a tool
-// result with isError set.
+// callerErrors are the JSON-RPC codes for a request the server could not
+// serve. The MCP conventions record them in rpc.status_code but do not count
+// them as server errors.
+var callerErrors = map[int64]bool{
+	jsonrpc.CodeParseError:     true,
+	jsonrpc.CodeInvalidRequest: true,
+	jsonrpc.CodeMethodNotFound: true,
+	jsonrpc.CodeInvalidParams:  true,
+	-32002:                     true, // resource not found, before SEP-2164
+}
+
+// recordOutcome sets rpc.status_code for a JSON-RPC error, and marks the
+// span as failed for a server error, any other Go error, or a tool result
+// with isError set.
 func recordOutcome(span trace.Span, result mcp.Result, err error) {
 	if err != nil {
-		errType := fmt.Sprintf("%T", err)
 		var rpcErr *jsonrpc.Error
-		if errors.As(err, &rpcErr) {
-			code := strconv.FormatInt(rpcErr.Code, 10)
-			errType = code
-			span.SetAttributes(attribute.String(ResponseStatusCode, code))
+		if !errors.As(err, &rpcErr) {
+			span.SetAttributes(attribute.String(ErrorType, fmt.Sprintf("%T", err)))
+			span.SetStatus(codes.Error, err.Error())
+			return
 		}
-		span.SetAttributes(attribute.String(ErrorType, errType))
-		span.SetStatus(codes.Error, err.Error())
+		code := strconv.FormatInt(rpcErr.Code, 10)
+		span.SetAttributes(attribute.String(StatusCode, code))
+		if !callerErrors[rpcErr.Code] {
+			span.SetAttributes(attribute.String(ErrorType, code))
+			span.SetStatus(codes.Error, rpcErr.Message)
+		}
 		return
 	}
 	if r, ok := result.(*mcp.CallToolResult); ok && r != nil && r.IsError {
