@@ -28,7 +28,7 @@ uv sync
 uv run pytest
 ```
 
-The MCP server reads a simulated scenario by default. With `-backend kube` it reads the cluster in the current kubeconfig context instead: nodes are grouped into pools by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), GPUs are the `nvidia.com/gpu` resource, and the job queue comes from Kueue's `v1beta2` ClusterQueues, LocalQueues, Workloads and ResourceFlavors, with each flavor's free GPUs counted on the Ready nodes that carry its node labels. GPU utilisation needs Prometheus and cost needs OpenCost, both set per cluster in a clusters file ([docs/deployment.md](docs/deployment.md#gpu-utilisation)). Spot eviction history is not read from a cluster yet. A tool without its data returns an error, and `list_clusters` names it in the cluster's `unavailableTools`.
+The MCP server reads a simulated scenario by default. With `-backend kube` it reads the cluster in the current kubeconfig context instead: nodes are grouped into pools by the `karpenter.sh/nodepool` label (change with `-pool-label`, for example `kubernetes.azure.com/agentpool` on AKS), GPUs are the `nvidia.com/gpu` resource, and the job queue comes from Kueue's `v1beta2` ClusterQueues, LocalQueues, Workloads and ResourceFlavors, with each flavor's free GPUs counted on the Ready nodes that carry its node labels. GPU utilisation needs Prometheus, spot evictions need Prometheus and a small recorder, and cost needs OpenCost, all set per cluster in a clusters file ([docs/deployment.md](docs/deployment.md#gpu-utilisation)). A tool without its data returns an error, and `list_clusters` names it in the cluster's `unavailableTools`.
 
 ### Several clusters
 
@@ -80,7 +80,7 @@ The runs endpoints read the file that `--record` names, or PostgreSQL when `HPC_
 | A spot pool's eviction risk band is high | Medium |
 | A node pool has NotReady nodes | Medium |
 
-Each item carries a suggested question for `POST /api/ask`, scoped to its cluster. A card's health is the worst item's severity, or `unknown` when a tool fails; tools the backend does not offer yet, such as spot eviction risk on kube, are listed in `notCovered` instead. `GET /api/fleet` returns 503 with `Retry-After` until the first sweep ends.
+Each item carries a suggested question for `POST /api/ask`, scoped to its cluster. A card's health is the worst item's severity, or `unknown` when a tool fails; tools without a data source for that cluster, such as spot eviction risk without its recorder, are listed in `notCovered` instead. `GET /api/fleet` returns 503 with `Retry-After` until the first sweep ends.
 
 ```bash
 cd agent
@@ -95,7 +95,7 @@ curl -N localhost:8000/api/ask -H 'content-type: application/json' \
 
 | Cluster | kubectl context | Mirrors | What it holds |
 |---|---|---|---|
-| `hpc-ops` | `kind-hpc-ops` | default scenario | Two real system nodes, ten simulated GPU nodes in the `gpu-ondemand` and `gpu-spot` pools with `gpu-spot-6` never Ready, Kueue with the `gpu-training` and `gpu-inference` ClusterQueues, Jobs that Kueue admits or leaves pending as in the scenario, Prometheus with fake GPU metrics, and OpenCost with made-up prices and a week of history |
+| `hpc-ops` | `kind-hpc-ops` | default scenario | Two real system nodes, ten simulated GPU nodes in the `gpu-ondemand` and `gpu-spot` pools with `gpu-spot-6` never Ready, Kueue with the `gpu-training` and `gpu-inference` ClusterQueues, Jobs that Kueue admits or leaves pending as in the scenario, Prometheus with fake GPU metrics, a spot eviction recorder with two made-up notices, and OpenCost with made-up prices and a week of history |
 | `hpc-ops-dev` | `kind-hpc-ops-dev` | quiet scenario | Two real system nodes, two simulated on-demand GPU nodes, the `dev` ClusterQueue with 16 GPUs of quota and two admitted Jobs; nothing pending |
 
 ```bash
@@ -122,11 +122,11 @@ uv run hpc-ops ask "Why is rl-sweep-1 still pending?" --clusters ../mcp-server/f
 uv run hpc-ops serve --clusters ../mcp-server/fleet.kind.yaml
 ```
 
-The spot eviction tool returns an error on this backend, so answers that need it say the data is not available. `serve` runs the API that the [web UI](web/README.md) uses, for both clusters.
-
-The sweep skips that tool on these clusters, so their cards list it as not covered.
+`serve` runs the API that the [web UI](web/README.md) uses, for both clusters.
 
 GPU utilisation comes from Prometheus, for clusters whose entry in the clusters file has a `prometheus` setting ([docs/deployment.md](docs/deployment.md#gpu-utilisation)). On `hpc-ops`, Run:ai's [fake-gpu-operator](https://github.com/run-ai/fake-gpu-operator) publishes the default scenario's numbers under the metric names that NVIDIA's dcgm-exporter had before version 4.9, so the queries are real and the numbers are not. The numbers come from annotations on the jobs in `deploy/cluster/jobs/admitted`. `hpc-ops-dev` has no Prometheus, so GPU utilisation is not covered there.
+
+Spot evictions come from Kubernetes events, which an OpenTelemetry Collector records in Prometheus ([docs/deployment.md](docs/deployment.md#spot-evictions)). On `hpc-ops` the recorder is the one that a real cluster uses, but the evictions are made up: `make up` posts the event that AKS would post for `gpu-spot-3` and `gpu-spot-5`, the two nodes that the default scenario lost in its last day. No node goes away. The notices count for 24 hours, so run `make up` again after that. The scenario's third eviction, three days back, is missing here, so a seven-day window differs. `hpc-ops-dev` has no recorder.
 
 Costs come from [OpenCost](https://opencost.io/), for clusters with an `opencost` setting ([docs/deployment.md](docs/deployment.md#cost)). On `hpc-ops`, OpenCost and its arithmetic are real, but the prices are made up, at 3 USD per GPU hour like the scenario. The cost tool reports whole past UTC days, which a new cluster does not have, so `make up` also writes seven days of history into Prometheus, as if the jobs had run all week. GPU costs then match the default scenario. CPU and memory costs do not: the jobs request neither, so OpenCost counts both as idle. `make up` writes the history again on every run, so run it again when the cluster is a day or more old. `hpc-ops-dev` has no OpenCost.
 

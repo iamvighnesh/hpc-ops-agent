@@ -15,3 +15,7 @@ scrape_configs:
     scrape_interval: 1m
     static_configs:
       - targets: [opencost:9003]
+  # Eviction notices, recorded from Kubernetes events (deploy/spot-evictions/collector.yaml).
+  - job_name: spot-evictions
+    static_configs:
+      - targets: [spot-evictions:8889]

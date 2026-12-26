@@ -1,17 +1,17 @@
 # The two local kind clusters that `make up` creates, for running the agent
 # and the web UI against real Kubernetes API servers. GPU nodes are simulated
-# by KWOK, so the numbers are test data, not measurements. Spot eviction
-# data is not available from these clusters, and GPU utilisation and cost only
-# from the first.
+# by KWOK, so the numbers are test data, not measurements. GPU utilisation, spot
+# evictions and cost are available only from the first.
 clusters:
   # Mirrors the default scenario: two GPU pools, Kueue queues with pending jobs.
   - name: kind-hpc-ops
     backend: kube
     kubeconfigContext: kind-hpc-ops
-    # Fake GPU metrics. `make dev` forwards this port; without it:
+    # Fake GPU metrics and made-up eviction notices. `make dev` forwards this port; without it:
     # kubectl --context kind-hpc-ops -n hpc-ops-metrics port-forward svc/prometheus 9091:9090
     prometheus:
       url: http://127.0.0.1:9091
+      spotEvictions: true
     # OpenCost with made-up prices and history. Also forwarded by `make dev`:
     # kubectl --context kind-hpc-ops -n hpc-ops-metrics port-forward svc/opencost 9003:9003
     opencost:

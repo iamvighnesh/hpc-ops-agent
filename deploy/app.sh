@@ -43,10 +43,13 @@ if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
   model=(--set model.apiKeySecret.name=hpc-ops-model)
 fi
 
-# up.sh installs Prometheus and OpenCost only in clusters whose scenario has GPU metrics.
+# up.sh installs Prometheus, the spot eviction recorder and OpenCost only in clusters whose scenario has GPU metrics.
 metrics=()
 if kubectl -n hpc-ops-metrics get service prometheus >/dev/null 2>&1; then
   metrics=(--set "clusters[0].prometheus.url=http://prometheus.hpc-ops-metrics.svc:9090")
+fi
+if kubectl -n hpc-ops-metrics get service spot-evictions >/dev/null 2>&1; then
+  metrics+=(--set "clusters[0].prometheus.spotEvictions=true")
 fi
 if kubectl -n hpc-ops-metrics get service opencost >/dev/null 2>&1; then
   metrics+=(--set "clusters[0].opencost.url=http://opencost.hpc-ops-metrics.svc:9003")

@@ -72,6 +72,14 @@ type CostEstimator interface {
 	CostNote() string
 }
 
+// EvictionRecorder is implemented by a Backend whose eviction history starts
+// when something began to record it, and can have gaps.
+type EvictionRecorder interface {
+	// EvictionHistory returns how much of the time from since to Now was
+	// recorded. It fails when none was.
+	EvictionHistory(ctx context.Context, since time.Time) (time.Duration, error)
+}
+
 // Backend is the read-only data source behind every tool.
 type Backend interface {
 	// Now is the backend's current time. Tools use it instead of time.Now,

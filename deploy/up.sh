@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Create one local cluster: kind for the system pool, KWOK for simulated GPU
 # nodes, Kueue for the job queue, jobs mirroring a scenario and, when the
-# scenario has them, fake GPU metrics in Prometheus and costs in OpenCost. Safe to run again: an existing cluster is reused, and its jobs are left alone while they
-# match the scenario and recreated when they do not.
+# scenario has them, fake GPU metrics and spot evictions in Prometheus and costs
+# in OpenCost. Safe to run again: an existing cluster is reused, and its jobs are
+# left alone while they match the scenario and recreated when they do not.
 #
 # Usage: up.sh [CLUSTER] [MANIFESTS]
 #   CLUSTER    kind cluster name (default hpc-ops); the kubectl context is kind-CLUSTER
@@ -110,6 +111,8 @@ fi
 # finish runs once the jobs are in place, because the cost history covers the pods that run.
 finish() {
   if has_gpu_metrics; then
+    # In this order, because the second one restarts Prometheus.
+    bash "$HERE/spot-evictions.sh" "$CLUSTER"
     bash "$HERE/opencost.sh" "$CLUSTER"
   fi
   log "cluster ready: kubectl context $CONTEXT"

@@ -16,8 +16,8 @@ Rules:
 
 A card's health is the worst item's severity: attention for high, warning for
 medium, ok for none. A tool that fails makes the card unknown. A tool that
-list_clusters names in the cluster's unavailableTools (cost, utilisation and spot
-history on kube today) is not called and is listed in notCovered, so a gap is
+list_clusters names in the cluster's unavailableTools (one whose data source the
+cluster does not have) is not called and is listed in notCovered, so a gap is
 shown rather than hidden.
 """
 

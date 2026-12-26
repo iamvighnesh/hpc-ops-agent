@@ -53,11 +53,12 @@ echo "ok   sign-in on: Service and Ingress"
 
 metrics="$(render --set 'clusters[0].name=train,clusters[0].backend=kube' \
   --set 'clusters[0].prometheus.url=https://prometheus.example.com' \
+  --set 'clusters[0].prometheus.spotEvictions=true' \
   --set 'clusters[0].prometheus.labels.cluster=train' --set prometheusTokenSecret=prometheus)"
-for want in "url: https://prometheus.example.com" "mountPath: /etc/hpc-ops/prometheus-tokens"; do
+for want in "url: https://prometheus.example.com" "spotEvictions: true" "mountPath: /etc/hpc-ops/prometheus-tokens"; do
   grep -qF -- "$want" <<<"$metrics" || { echo "FAIL prometheus settings render no '$want'" >&2; exit 1; }
 done
-echo "ok   Prometheus address and tokens"
+echo "ok   Prometheus address, tokens and spot evictions"
 
 costs="$(render --set 'clusters[0].name=train,clusters[0].backend=kube' \
   --set 'clusters[0].opencost.url=https://opencost.example.com' \

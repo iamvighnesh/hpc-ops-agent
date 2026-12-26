@@ -270,6 +270,47 @@ func TestGPUUsageMatchesTheDefaultScenario(t *testing.T) {
 	}
 }
 
+// deploy/spot-evictions.sh posts eviction events for the nodes that the
+// scenario lost in its last day. The times differ: the events are new.
+func TestSpotEvictionsMatchTheDefaultScenario(t *testing.T) {
+	nodes := func(b backend.Backend) ([]string, error) {
+		evictions, err := b.SpotEvictions(context.Background(), b.Now().Add(-24*time.Hour))
+		names := []string{}
+		for _, e := range evictions {
+			names = append(names, e.Pool+"/"+e.Node)
+		}
+		slices.Sort(names)
+		return names, err
+	}
+	want, err := nodes(defaultScenario(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := prom.New(prom.Config{URL: forward(t, "kind-hpc-ops", "prometheus", "9090")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := kube.NewFromKubeconfig("", "kind-hpc-ops", kube.Options{Prometheus: client, SpotEvictions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Right after make up, Prometheus may not have scraped the recorder yet.
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(5 * time.Second) {
+		got, err := nodes(b)
+		var history time.Duration
+		if err == nil {
+			history, err = b.EvictionHistory(context.Background(), b.Now().Add(-24*time.Hour))
+		}
+		if err == nil && history > 0 && slices.Equal(got, want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("evictions = %v over %v of history, error %v; want %v. make up posts the notices, so run it again after a day", got, history, err, want)
+		}
+	}
+}
+
 // gpuCosts sums the GPU cost of a week per namespace, in cents, and counts the days.
 func gpuCosts(t *testing.T, b backend.Backend) (map[string]float64, int, error) {
 	t.Helper()

@@ -11,6 +11,8 @@ flowchart LR
     end
     M -->|list only| K[Kubernetes API]
     M -->|PromQL| G[Prometheus]
+    G -->|scrape| R[Spot eviction recorder]
+    R -->|watch events| K
     M -->|HTTP| O[OpenCost]
     A --> D[(PostgreSQL)]
     A --> L[Anthropic API]
@@ -136,7 +138,7 @@ GitHub creates each new package as private. After the first release, both packag
 
 - **In the cluster:** its ClusterRole has one verb, `list`, on nodes, pods, and Kueue's ClusterQueues, LocalQueues, ResourceFlavors and Workloads. It cannot read Secrets, use `exec`, or change anything. Pod specs can hold plain-text environment values, and the role can list those specs, although no tool returns them.
 - **On the node:** it runs as user 65532 with a read-only root file system, no Linux capabilities, no privilege escalation and the default seccomp profile, which is meant to fit the `restricted` Pod Security Standard.
-- **On the network:** it needs outbound HTTPS to `api.anthropic.com` and the identity provider, and access to PostgreSQL, the Kubernetes API and, where they are set up, Prometheus for GPU utilisation and OpenCost for cost. The chart ships no NetworkPolicy, because the right one depends on the cluster's network plugin.
+- **On the network:** it needs outbound HTTPS to `api.anthropic.com` and the identity provider, and access to PostgreSQL, the Kubernetes API and, where they are set up, Prometheus for GPU utilisation and spot evictions, and OpenCost for cost. The chart ships no NetworkPolicy, because the right one depends on the cluster's network plugin.
 
 `rbac.create: false` leaves the role out when RBAC is managed elsewhere.
 
@@ -180,6 +182,7 @@ clusters:
 | --- | --- |
 | `url` | Base URL without `/api/v1`, for example `http://prometheus.monitoring.svc:9090` |
 | `tokenFile` | Optional file with a bearer token, read again for every query. Needs an `https` URL. The chart mounts the Secret named in `prometheusTokenSecret` |
+| `spotEvictions` | Optional. `true` once the [spot eviction recorder](#spot-evictions) runs and this server scrapes it |
 | `labels` | Optional labels added to every query, for a server that holds several clusters' metrics |
 
 Azure, Google and AWS managed Prometheus expect short-lived cloud credentials. A static token does not work with them for long, so they need a proxy that signs in and adds the credentials, with `url` pointing at the proxy.
@@ -194,6 +197,58 @@ How the numbers come about:
 - **No metrics:** GPUs that are held but have no metrics are listed as `unmeasured` and left out of the totals. They are never reported as idle.
 
 Not covered: GPUs split with MIG, which report no utilisation through these metrics and show up as `unmeasured`, and GPUs that several pods share. A job that has just started can look underutilised while it loads its data.
+
+## Spot evictions
+
+`get_spot_eviction_risk` counts the notices that arrive when a cloud takes a spot node back. Kubernetes stores them as events and deletes those after an hour by default, so something has to record them. [collector.yaml](../deploy/spot-evictions/collector.yaml) does that: an OpenTelemetry Collector watches events and publishes one Prometheus series per notice, with the node, its pool and the time.
+
+| Reason of the event | Posted by |
+| --- | --- |
+| `PreemptScheduled` | AKS, through its [node problem detector](https://learn.microsoft.com/azure/aks/node-problem-detector) |
+| `SpotInterrupted` | Karpenter on AWS, with interruption handling set up |
+| `SpotInterruption` | AWS Node Termination Handler |
+
+Another tool's reason can be added to the condition in the file. It must be posted on the Node object.
+
+1. Set `POOL_LABEL` in the file to the cluster's `poolLabel`, for example `kubernetes.azure.com/agentpool` on AKS.
+2. Install it:
+
+   ```bash
+   kubectl create namespace hpc-ops-metrics
+   kubectl apply -f deploy/spot-evictions/collector.yaml
+   ```
+
+3. Make the cluster's Prometheus scrape it:
+
+   ```yaml
+   scrape_configs:
+     - job_name: spot-evictions
+       static_configs:
+         - targets: [spot-evictions.hpc-ops-metrics.svc:8889]
+   ```
+
+4. Turn it on in the app's values, next to the settings under [GPU utilisation](#gpu-utilisation):
+
+   ```yaml
+   clusters:
+     - name: train-uksouth
+       backend: kube
+       prometheus:
+         url: https://prometheus.example.com
+         spotEvictions: true
+   ```
+
+The recorder has its own service account, which can read events and nodes in the whole cluster and pods in its own namespace. The app's permissions do not change.
+
+What the figures mean:
+
+- **Notices, not proof:** a node that disappears without a notice is not counted. Azure describes its notice as best effort. The tool does not guess from missing nodes, because a scale-down looks the same.
+- **History:** starts when the recorder does. `hoursWithData` says how much of the window was recorded, and a "low" risk with few hours behind it means little. Evictions while the recorder is down are missed.
+- **Rate:** evictions divided by the nodes that the pool has now. A pool that lost all its nodes is still listed, with a rate of 1.
+- **Repeats:** notices for one node within ten minutes count as one eviction.
+- **Windows:** up to 168 hours, if Prometheus keeps its data that long.
+
+The path is tested on kind with made-up events. It has not run on AKS or AWS yet: the reasons in the table come from Microsoft's documentation and from the source code of the two AWS tools. Google Cloud is not covered.
 
 ## Cost
 
@@ -238,7 +293,7 @@ A replaced pod gets `terminationGracePeriodSeconds` (120 by default) to finish r
 
 ## Known gaps
 
-- Spot eviction history is not available from real clusters yet. The fleet view lists it as not covered, and answers that need it say so.
+- Spot evictions are recorded only from the moment the recorder runs, and only on clouds that post an event for them ([Spot evictions](#spot-evictions)).
 - Costs are OpenCost estimates, not the cloud bill ([Cost](#cost)).
 - The published image and chart are not signed.
 - An Ingress controller may cut a long answer short. The API sends a keep-alive comment while a question runs and asks nginx not to buffer, but a controller with a hard limit on request time needs that limit raised.
@@ -254,6 +309,8 @@ A replaced pod gets `terminationGracePeriodSeconds` (120 by default) to finish r
 | Fleet card is `unknown` | A tool failed. For "forbidden", check the ClusterRoleBinding; without Kueue in the cluster, the queue tool fails |
 | GPU utilisation fails with "no DCGM GPU metrics" | Prometheus does not scrape dcgm-exporter, or `prometheus.labels` matches nothing |
 | Every workload is listed as `unmeasured` | The metrics name no pods, or different ones; see [GPU utilisation](#gpu-utilisation) |
+| Spot evictions fail with "no spot eviction history" | The recorder is not running, Prometheus does not scrape it, or `prometheus.labels` matches nothing. On a new cluster, wait for the first event and scrape |
+| Evictions are listed under the pool `unknown` | The recorder's `POOL_LABEL` is not the cluster's `poolLabel` |
 | Cost fails with "no costs for these days" | OpenCost has not stored a whole UTC day yet, or `opencost.cluster` matches nothing |
 | Cost fails with "not an allocation API response" | `opencost.url` points at the OpenCost UI (port 9090) instead of the API (port 9003) |
 | Cost fails with "HTTP 500" | OpenCost cannot reach its Prometheus; its log has the details |

@@ -65,6 +65,18 @@ assert titles == ["eval-e averages 12% GPU utilisation"], titles
   ok "the pod reads GPU utilisation from Prometheus"
 fi
 
+if kubectl -n hpc-ops-metrics get service spot-evictions >/dev/null 2>&1; then
+  printf %s "$fleet" | python3 -c '
+import json, sys
+fleet = json.load(sys.stdin)
+card = next(c for c in fleet["clusters"] if c["name"] == sys.argv[1])
+assert "get_spot_eviction_risk" not in card["notCovered"], "spot evictions are not covered"
+details = [item["detail"] for item in fleet["attention"] if item["rule"] == "spot-risk"]
+assert details == ["2 evictions across 6 nodes in the last 24 hours"], "%s; the notices last a day, so run make up again" % details
+' "$CONTEXT" || fail "the pod did not read spot evictions from Prometheus"
+  ok "the pod reads spot evictions from Prometheus"
+fi
+
 # No sweep reads costs, so call the tool in the pod, the way a question would.
 if kubectl -n hpc-ops-metrics get service opencost >/dev/null 2>&1; then
   kubectl -n "$NAMESPACE" exec -i "deployment/$RELEASE" -- python - "$CONTEXT" <<'PY' \

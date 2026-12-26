@@ -22,6 +22,9 @@ clusters:
   #     url: https://prometheus.example.com
   #     # Optional: a file with a bearer token, read again for every query.
   #     tokenFile: /etc/hpc-ops/prometheus-tokens/train-uksouth
+  #     # Optional: set it once the spot eviction recorder runs and is scraped
+  #     # (docs/deployment.md, "Spot evictions").
+  #     spotEvictions: true
   #     # Optional: picks one cluster out of a server that holds several.
   #     labels:
   #       cluster: train-uksouth
