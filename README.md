@@ -57,6 +57,7 @@ Open <http://localhost:5173>. Every question is a real agent run and costs model
 | --- | --- |
 | Building, testing, the HTTP API, several clusters, local kind clusters | [docs/development.md](docs/development.md) |
 | Deploying with Helm, GPU utilisation and cost settings, releases | [docs/deployment.md](docs/deployment.md) |
+| What changed in each version | [CHANGELOG.md](CHANGELOG.md) |
 | Sign-in with Microsoft Entra ID or another OpenID Connect provider | [docs/sign-in.md](docs/sign-in.md) |
 | Agent CLI, run records, prompt caching and tracing | [agent/README.md](agent/README.md) |
 | Web UI | [web/README.md](web/README.md) |

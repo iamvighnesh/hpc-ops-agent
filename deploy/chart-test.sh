@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Check that the chart and the agent have one version, lint the Helm chart, render it with
-# sign-in off and with everything on, and check that it refuses settings that would install
-# but not work. Needs only helm.
+# Check that the chart and the agent have one version and that it has release notes, lint the
+# Helm chart, render it with sign-in off and with everything on, and check that it refuses
+# settings that would install but not work. Needs only helm.
 set -euo pipefail
 
 CHART="$(cd "$(dirname "$0")" && pwd)/chart"
@@ -31,6 +31,8 @@ if [ "$chart_version" != "$agent_version" ] || [ "$app_version" != "$agent_versi
   exit 1
 fi
 echo "ok   one version: $agent_version"
+bash "$CHART/../release-notes.sh" "v$agent_version" >/dev/null
+echo "ok   release notes for $agent_version"
 
 helm lint --strict "$CHART"
 
