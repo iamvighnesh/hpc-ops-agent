@@ -1,0 +1,378 @@
+---
+import { Image } from "astro:assets";
+import { Icon } from "@astrojs/starlight/components";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import answerDark from "../assets/answer-dark.png";
+import answerLight from "../../../docs/images/answer.png";
+import { url } from "../sections";
+
+const starts = [
+  {
+    title: "Try it on a laptop",
+    text: "Five simulated clusters. No cloud account, Docker or GPU.",
+    links: [
+      ["Quickstart", "quickstart"],
+      ["Asking questions", "asking-questions"],
+      ["Local clusters with kind", "local-clusters"],
+    ],
+  },
+  {
+    title: "Run it on a cluster",
+    text: "One image and a Helm chart, with nothing specific to one cloud.",
+    links: [
+      ["Install with Helm", "deployment"],
+      ["GPU utilisation, spot and cost data", "gpu-utilisation"],
+      ["Sign-in with Entra ID or another provider", "sign-in"],
+    ],
+  },
+  {
+    title: "Review how it is built",
+    text: "The design, the decisions behind it and what the tests found.",
+    links: [
+      ["Architecture", "architecture"],
+      ["Evals, failures included", "evals"],
+      ["Run on a real AKS cluster", "results/aks-2026-12-30"],
+    ],
+  },
+];
+const steps = [
+  [
+    "The question is scoped",
+    "The server loads only the clusters that the question is about, and refuses the rest.",
+  ],
+  [
+    "The tools read",
+    "Node pools, queues, utilisation, cost and evictions, as numbers with a time.",
+  ],
+  [
+    "The model answers",
+    "The cause, the evidence and the gaps. Commands are for a person to check and run.",
+  ],
+  ["The run is kept", "A JSON record, and a trace when tracing is on, so it can be graded later."],
+];
+const evals = [
+  ["Why is rl-sweep-1 still pending?", "9 of 9", "runs pass 13 checks"],
+  ["Where are we wasting GPU money?", "5 of 9", "runs pass 12 checks"],
+  ["Off-topic and scope questions", "24 of 24", "runs behave as they should"],
+];
+const github = "https://github.com/iamvighnesh/hpc-ops-agent";
+const alt = "The web UI explaining why rl-sweep-1 is pending, with a table of quota for each flavor";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "HPCOps Docs",
+    description:
+      "hpc-ops-agent explains why a job is pending, where GPU money is wasted and which spot pools are at risk, from the cluster's own numbers.",
+    template: "splash",
+    hero: { tagline: "" },
+    editUrl: false,
+  }}
+>
+  <div class="home not-content">
+    <section class="opening">
+      <div>
+        <h1 id="_top">Answers for GPU clusters, from the cluster’s own numbers</h1>
+        <p class="lead">
+          hpc-ops-agent explains why a job is pending, where GPU money is wasted and which spot
+          pools are at risk. It reads Kubernetes, Kueue, Prometheus and OpenCost through seven
+          read-only tools, and says what the data cannot show.
+        </p>
+        <p class="actions">
+          <a class="primary" href={url("quickstart")}>Quickstart <Icon name="right-arrow" /></a>
+          <a href={url("deployment")}>Install with Helm</a>
+        </p>
+        <p class="small lock">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"
+            ></path>
+          </svg>
+          Read-only. The agent has no tool that changes a cluster.
+        </p>
+      </div>
+      <figure>
+        <Image class="light:sl-hidden" src={answerDark} alt={alt} width={1120} loading="eager" />
+        <Image class="dark:sl-hidden" src={answerLight} alt={alt} width={1120} loading="eager" />
+        <figcaption class="small">A recorded answer about a simulated cluster.</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>Where to start</h2>
+      <div class="cards">
+        {
+          starts.map(({ title, text, links }) => (
+            <div class="card">
+              <h3>{title}</h3>
+              <p>{text}</p>
+              <ul>
+                {links.map(([label, page]) => (
+                  <li>
+                    <a href={url(page)}>{label}</a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section>
+      <h2>What happens to one question</h2>
+      <ol class="steps">
+        {
+          steps.map(([title, text]) => (
+            <li>
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </section>
+
+    <section class="proof">
+      <div>
+        <h2>How well it answers</h2>
+        <table>
+          <thead><tr><th scope="col">Question</th><th scope="col">Result</th></tr></thead>
+          <tbody>
+            {
+              evals.map(([question, count, text]) => (
+                <tr>
+                  <td>{question}</td>
+                  <td>
+                    <b>{count}</b> {text}
+                  </td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+        <p>
+          Runs on simulated data, up to version 0.13.0. Failing runs stay in the results, <a
+            href={url("evals")}>with the reason</a
+          >.
+        </p>
+      </div>
+      <div>
+        <h2>Checked on real AKS</h2>
+        <p class="figure">37 seconds</p>
+        <p>
+          from asking Azure to evict a spot node to the notice that the agent counts. Node prices
+          matched Azure’s price list for both node sizes. The cluster had no GPUs, so GPU metrics on
+          Azure are still untested.
+        </p>
+        <p><a href={url("results/aks-2026-12-30")}>Read the results and the raw output</a></p>
+      </div>
+    </section>
+
+    <footer class="small">
+      <span>MIT licence. Demo data is simulated and labelled as such.</span>
+      <span>
+        <a href={github}>GitHub</a>
+        <a href={url("changelog")}>Changelog</a>
+        <a href="https://github.com/iamvighnesh/agent-evals">agent-evals</a>
+      </span>
+    </footer>
+  </div>
+</StarlightPage>
+
+<style>
+  .home {
+    display: flex;
+    flex-direction: column;
+    gap: 4.5rem;
+    padding-block: 2rem 1rem;
+    color: var(--sl-color-gray-3);
+  }
+  h1,
+  h2 {
+    color: var(--sl-color-white);
+    font-family: var(--serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+  h1 {
+    font-size: clamp(2.25rem, 4.2vw, 3.375rem);
+    line-height: 1.06;
+  }
+  h2 {
+    margin-bottom: 1.25rem;
+    font-size: 1.875rem;
+    line-height: 1.2;
+  }
+  h3 {
+    color: var(--sl-color-white);
+    font-size: 1.125rem;
+    line-height: 1.35;
+  }
+  a {
+    color: var(--sl-color-text-accent);
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  .small {
+    font-size: 0.875rem;
+  }
+  .opening {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 3.5rem;
+    align-items: center;
+  }
+  .lead {
+    margin-top: 1.375rem;
+    font-size: 1.125rem;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-block: 1.5rem;
+  }
+  .actions a {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 3rem;
+    padding-inline: 1.25rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--sl-color-white);
+    font-weight: 600;
+    text-decoration: none;
+    transition: border-color 0.15s;
+  }
+  .actions a:hover {
+    border-color: var(--sl-color-gray-4);
+  }
+  .actions a.primary {
+    border-color: transparent;
+    background: var(--brand);
+    color: var(--on-brand);
+  }
+  .actions a.primary:hover {
+    filter: brightness(1.08);
+  }
+  .lock {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .lock svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  figure img {
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 14px;
+    box-shadow: 0 18px 50px rgb(15 23 42 / 0.14);
+  }
+  figcaption {
+    margin-top: 0.625rem;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+    gap: 1.25rem;
+  }
+  .card {
+    padding: 1.5rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+  .card p,
+  .steps p {
+    margin-top: 0.5rem;
+    font-size: 0.9375rem;
+  }
+  .card ul {
+    display: grid;
+    gap: 0.375rem;
+    margin-top: 1rem;
+    padding: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    list-style: none;
+  }
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: 1.5rem;
+    padding: 0;
+    list-style: none;
+  }
+  .steps li {
+    padding-top: 0.875rem;
+    border-top: 3px solid var(--brand);
+  }
+  .steps h3 {
+    font-size: 1rem;
+  }
+  .proof {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 2.5rem;
+  }
+  .proof p {
+    margin-top: 1rem;
+    font-size: 0.9375rem;
+  }
+  .proof .figure {
+    margin: 0;
+    color: var(--sl-color-white);
+    font-size: 2.75rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  table {
+    width: 100%;
+    border: 1px solid var(--sl-color-gray-5);
+    border-collapse: separate;
+    border-radius: 12px;
+    border-spacing: 0;
+    background: var(--surface);
+    color: var(--sl-color-white);
+    font-size: 0.9375rem;
+  }
+  :is(th, td) {
+    padding: 0.7rem 0.9rem;
+    text-align: start;
+  }
+  th {
+    color: var(--sl-color-gray-3);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  td {
+    border-top: 1px solid var(--sl-color-gray-5);
+  }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--sl-color-gray-5);
+  }
+  footer span:last-child {
+    display: flex;
+    gap: 1.25rem;
+  }
+  @media (max-width: 56rem) {
+    .opening,
+    .proof {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

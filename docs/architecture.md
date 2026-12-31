@@ -1,23 +1,23 @@
-# Architecture (milestone 1)
+# Architecture
 
-Status: milestone 1 is partly built. The table below marks each component as built or planned. The diagram shows multi mode; single mode replaces the orchestrator and sub-agents with one agent that holds all seven tools.
+hpc-ops-agent has three parts: a web UI, a Python agent and a Go MCP server that reads the clusters. The diagram shows multi mode. In single mode, one agent with all seven tools replaces the orchestrator and the sub-agents.
 
-![hpc-ops-agent architecture (milestone 1)](images/architecture.svg)
+![hpc-ops-agent architecture](images/architecture.svg)
 
 Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed arrow to Model APIs marks calls that leave the machine.
 
 ## Components
 
-| Component | Language | Status | Role |
-| --- | --- | --- | --- |
-| Web UI | TypeScript | Built | Fleet overview, streamed answers over SSE, past chats and settings, with optional OpenID Connect sign-in |
-| Agent | Python | Built | `hpc-ops ask` CLI and `hpc-ops serve` HTTP API. Single mode: one agent with all MCP tools. Multi mode (`--mode multi`): an orchestrator that delegates to two sub-agents, cluster health, and workload and cost. Tool calls of one model turn run concurrently |
-| MCP server | Go | Built | Seven read-only tools behind a `Backend` interface, with a `fake` backend and a `kube` backend. One server reads several named clusters (`-clusters`), and every tool but `list_clusters` takes a `cluster` argument |
-| Image and Helm chart | Dockerfile, YAML | Built | One image with the API, the web UI and the MCP server, and a chart that runs it with read-only access to its cluster ([deployment.md](deployment.md)) |
-| Scenario YAML | YAML | Built | Data for the `fake` backend that makes eval runs and demos repeatable |
-| Local kind cluster | YAML, shell | Built | `make up`: kind, simulated GPU and spot nodes (KWOK), Kueue queues and ResourceFlavors, Prometheus with fake GPU metrics and made-up spot evictions, and OpenCost with made-up prices and history |
-| Spot eviction recorder | YAML | Built | An OpenTelemetry Collector that keeps eviction notices from Kubernetes events in Prometheus ([deployment.md](deployment.md#spot-evictions)) |
-| Telemetry | Go and Python SDKs | Built | OpenTelemetry traces over OTLP/HTTP to Grafana LGTM (Tempo), plus a JSON Lines run record per agent run |
+| Component | Language | Role |
+| --- | --- | --- |
+| Web UI | TypeScript | Fleet overview, streamed answers over SSE, past chats and settings, with optional OpenID Connect sign-in |
+| Agent | Python | `hpc-ops ask` CLI and `hpc-ops serve` HTTP API. Single mode: one agent with all MCP tools. Multi mode (`--mode multi`): an orchestrator that delegates to two sub-agents, cluster health, and workload and cost. Tool calls of one model turn run concurrently |
+| MCP server | Go | Seven read-only tools behind a `Backend` interface, with a `fake` backend and a `kube` backend. One server reads several named clusters (`-clusters`), and every tool but `list_clusters` takes a `cluster` argument |
+| Image and Helm chart | Dockerfile, YAML | One image with the API, the web UI and the MCP server, and a chart that runs it with read-only access to its cluster ([Install with Helm](deployment.md)) |
+| Scenario YAML | YAML | Data for the `fake` backend that makes eval runs and demos repeatable |
+| Local kind cluster | YAML, shell | `make up`: kind, simulated GPU and spot nodes (KWOK), Kueue queues and ResourceFlavors, Prometheus with fake GPU metrics and made-up spot evictions, and OpenCost with made-up prices and history |
+| Spot eviction recorder | YAML | An OpenTelemetry Collector that keeps eviction notices from Kubernetes events in Prometheus ([Spot evictions](spot-evictions.md)) |
+| Telemetry | Go and Python SDKs | OpenTelemetry traces over OTLP/HTTP to Grafana LGTM (Tempo), plus a JSON Lines run record per agent run |
 
 ## MCP tools by backend
 
@@ -36,3 +36,12 @@ Solid grey arrows are request paths. Dashed blue lines are telemetry. The dashed
 The agent emits OpenTelemetry GenAI spans: `invoke_agent` for each run, `chat` for each model call and `execute_tool` for each tool call. The MCP client injects W3C trace context into the request's `params._meta`, and the MCP server starts one SERVER span per request as a child of that context, so one question produces one trace across both processes. The Anthropic SDK's own client spans are kept, but trace-context propagation to the model API is turned off. Traces are exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 
 Every run is also appended to `agent/runs/runs.jsonl` with the question, settings, messages, token usage, agent version, git commit and prompt hash. The agent-evals repository grades these records offline.
+
+## Decisions
+
+| Record | Decision |
+| --- | --- |
+| [ADR 0001](adr/0001-architecture.md) | Three services along protocol boundaries |
+| [ADR 0002](adr/0002-no-agent-framework.md) | No agent framework |
+| [ADR 0003](adr/0003-multi-cluster-and-sweep.md) | One server for several clusters, and a sweep with fixed rules |
+| [ADR 0004](adr/0004-run-storage.md) | Run records in PostgreSQL, hosted anywhere |

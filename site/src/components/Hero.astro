@@ -1,0 +1,8 @@
+---
+import Default from "@astrojs/starlight/components/Hero.astro";
+
+// The home page brings its own opening. The 404 page keeps Starlight's.
+const home = Astro.locals.starlightRoute.id === "";
+---
+
+{!home && <Default />}

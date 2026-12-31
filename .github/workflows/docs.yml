@@ -1,0 +1,102 @@
+name: docs
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - "site/**"
+      - "CHANGELOG.md"
+      # The reference pages are written from these.
+      - "mcp-server/**"
+      - "agent/pyproject.toml"
+      - "agent/uv.lock"
+      - "agent/src/hpc_ops/cli.py"
+      - "deploy/chart/**"
+      - ".github/workflows/docs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "site/**"
+      - "CHANGELOG.md"
+      # The reference pages are written from these.
+      - "mcp-server/**"
+      - "agent/pyproject.toml"
+      - "agent/uv.lock"
+      - "agent/src/hpc_ops/cli.py"
+      - "deploy/chart/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A new push replaces a check on a pull request, but never stops a deployment halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: mcp-server/go.mod
+          cache-dependency-path: mcp-server/go.sum
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.15"
+          python-version: "3.13"
+          working-directory: agent
+          enable-cache: true
+
+      - name: Build the MCP server
+        working-directory: mcp-server
+        run: go build -o bin/hpc-ops-mcp ./cmd/server
+
+      - name: Check that the reference pages match the code
+        run: uv run --locked --project agent python site/scripts/reference.py --check
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: site/dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: [reference, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

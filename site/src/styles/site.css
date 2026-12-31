@@ -1,0 +1,136 @@
+/* The colours and fonts of the HPCOps web UI (web/src/styles/tokens.css), as Starlight
+   variables. Starlight's gray-1 to gray-6 run from the text colour to the background. */
+:root {
+  --sl-font: "Inter Variable", system-ui, sans-serif;
+  --sl-font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --serif: "Newsreader", Georgia, serif;
+  --surface: #1f1f22;
+  --chip: #28282c;
+  --pill: #3f3f46;
+  --brand: #8fb0f5;
+  --on-brand: #121214;
+  --signal: #5bd68a;
+  --sl-color-accent-low: #28324a;
+  --sl-color-accent: #8fb0f5;
+  --sl-color-accent-high: #c3d4fa;
+  --sl-color-white: #ececef;
+  --sl-color-gray-1: #dcdce0;
+  --sl-color-gray-2: #c4c4ca;
+  --sl-color-gray-3: #a1a1aa;
+  --sl-color-gray-4: #6b6b73;
+  --sl-color-gray-5: #2e2e33;
+  --sl-color-gray-6: #1f1f22;
+  --sl-color-black: #161618;
+  --sl-color-text-invert: #121214;
+  --sl-color-text-accent: #8fb0f5;
+  --sl-color-bg-sidebar: #161618;
+  --sl-color-bg-inline-code: #28282c;
+  --sl-content-width: 48rem;
+}
+:root[data-theme="light"] {
+  --surface: #fff;
+  --chip: #f1f5f9;
+  --pill: #fff;
+  --brand: #1d4ed8;
+  --on-brand: #fff;
+  --signal: #22c55e;
+  --sl-color-accent-low: #e7edfd;
+  --sl-color-accent: #1d4ed8;
+  --sl-color-accent-high: #1e3a8a;
+  --sl-color-white: #0f172a;
+  --sl-color-gray-1: #1e293b;
+  --sl-color-gray-2: #334155;
+  --sl-color-gray-3: #475569;
+  --sl-color-gray-4: #64748b;
+  --sl-color-gray-5: #cbd5e1;
+  --sl-color-gray-6: #e2e8f0;
+  --sl-color-gray-7: #f1f5f9;
+  --sl-color-black: #f6f7f9;
+  --sl-color-text-invert: #fff;
+  --sl-color-text-accent: #1d4ed8;
+  --sl-color-bg-nav: #fff;
+  --sl-color-bg-sidebar: #f6f7f9;
+  --sl-color-bg-inline-code: #e9eef5;
+}
+
+.content-panel h1 {
+  font-family: var(--serif);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.sl-markdown-content h2 {
+  font-size: var(--sl-text-2xl);
+}
+.sl-markdown-content h3 {
+  font-size: var(--sl-text-xl);
+}
+
+.sidebar-content a {
+  border-radius: 8px;
+}
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:hover,
+.sidebar-content a[aria-current="page"]:focus {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-text-accent);
+}
+
+/* Long tables scroll inside their frame, so the page never does. */
+.sl-markdown-content .table {
+  overflow-x: auto;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 0.9375rem;
+}
+.sl-markdown-content .table table {
+  display: table;
+  width: 100%;
+}
+.sl-markdown-content .table :is(th, td) {
+  padding: 0.6rem 0.9rem;
+}
+.sl-markdown-content .table tr:last-child td {
+  border-bottom: 0;
+}
+
+.sl-markdown-content img {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 12px;
+}
+
+pre.mermaid {
+  overflow-x: auto;
+  padding: 1.25rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: center;
+}
+pre.mermaid:not([data-drawn]) {
+  text-align: start;
+}
+pre.mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+site-search dialog::backdrop {
+  backdrop-filter: blur(6px);
+}
+
+/* The selected pill glides to its new place when a click opens another page. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  header.header {
+    view-transition-name: site-header;
+  }
+  header.header nav[aria-label="Sections"] a[aria-current] {
+    view-transition-name: section-pill;
+  }
+  ::view-transition-group(*) {
+    animation-duration: 0.2s;
+  }
+}

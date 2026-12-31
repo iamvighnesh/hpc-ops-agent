@@ -1,4 +1,4 @@
-# Hosting PostgreSQL for run records
+# Run records in PostgreSQL
 
 The agent keeps run records in a JSON Lines file by default. With `HPC_OPS_DATABASE_URL` set, it keeps them in PostgreSQL instead, so that several API replicas share one history ([ADR 0004](adr/0004-run-storage.md)). The agent uses only core SQL and `jsonb`, so any supported PostgreSQL version works, wherever it runs: a managed service on any cloud, an operator on Kubernetes, or a container on a laptop. CI tests against PostgreSQL 18.
 
@@ -82,7 +82,7 @@ kubectl -n hpc-ops create secret generic hpc-ops-user-key --from-file=user-key
 rm user-key
 ```
 
-The Helm chart mounts it when `userKeySecret.name` names the Secret ([deployment.md](deployment.md)). Without the chart, mount the Secret as a file and point the agent at it, for example `HPC_OPS_USER_KEY_FILE=/etc/hpc-ops/user-key`. The file may hold 32 raw bytes or 64 hex digits. When the variable is set, the agent never creates the file and refuses to start without it. A cloud secret store works the same way through its Secrets Store CSI driver provider, which mounts the secret as a file.
+The Helm chart mounts it when `userKeySecret.name` names the Secret ([Install with sign-in](deployment.md#install-with-sign-in)). Without the chart, mount the Secret as a file and point the agent at it, for example `HPC_OPS_USER_KEY_FILE=/etc/hpc-ops/user-key`. The file may hold 32 raw bytes or 64 hex digits. When the variable is set, the agent never creates the file and refuses to start without it. A cloud secret store works the same way through its Secrets Store CSI driver provider, which mounts the secret as a file.
 
 Keep the key secret, and keep it as long as the runs. Anyone with both the key and a person's issuer and subject can check which runs that person asked. Replacing the key gives everyone new ids, so older runs show "Another signed-in user".
 
@@ -94,3 +94,5 @@ uv run hpc-ops runs export --output runs-export.jsonl
 ```
 
 Import the JSONL file once, before the first `serve` against PostgreSQL, so that runs keep their order. If `runs/.user-key` made the `userId` values in that file, mount the same key through `HPC_OPS_USER_KEY_FILE`, so the API keeps recognising older runs. Export writes JSON Lines in the format agent-evals grades.
+
+[Run record](reference/run-record.md) covers the format, and exporting or erasing runs.

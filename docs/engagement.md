@@ -63,13 +63,13 @@ Out of scope:
 
 | Need | Contoso already has | How hpc-ops-agent uses it |
 | --- | --- | --- |
-| Runtime | AKS | One container image and a Helm chart ([deployment.md](deployment.md)) |
-| Identity | Microsoft Entra ID | OpenID Connect sign-in; every API call needs a token ([sign-in.md](sign-in.md)) |
+| Runtime | AKS | One container image and a Helm chart ([Install with Helm](deployment.md)) |
+| Identity | Microsoft Entra ID | OpenID Connect sign-in; every API call needs a token ([Sign-in](sign-in.md)) |
 | Cluster state | Kubernetes API, Kueue | A service account that can only `list` nodes, pods and Kueue objects |
 | GPU utilisation | Prometheus with dcgm-exporter | PromQL queries, per cluster |
 | Cost | OpenCost on two clusters | The allocation API; figures labelled as estimates |
 | Spot evictions | Nothing records them today | A small recorder that turns Kubernetes events into Prometheus series. History starts when it is installed |
-| Run history | Azure Database for PostgreSQL | Run records in PostgreSQL through `HPC_OPS_DATABASE_URL` ([postgres-hosting.md](postgres-hosting.md)) |
+| Run history | Azure Database for PostgreSQL | Run records in PostgreSQL through `HPC_OPS_DATABASE_URL` ([Run records in PostgreSQL](postgres-hosting.md)) |
 | Tracing | An OpenTelemetry collector | Traces from the agent into the MCP server |
 | Model | An approved Anthropic API account | The only provider implemented so far |
 

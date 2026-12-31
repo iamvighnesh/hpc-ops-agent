@@ -26,7 +26,7 @@ Recorded runs are graded in [agent-evals](https://github.com/iamvighnesh/agent-e
 
 ## Architecture
 
-![hpc-ops-agent architecture (milestone 1)](docs/images/architecture.svg)
+![hpc-ops-agent architecture](docs/images/architecture.svg)
 
 | Component | Language | Role |
 | --- | --- | --- |
@@ -53,16 +53,20 @@ Open <http://localhost:5173>. Every question is a real agent run and costs model
 
 ## Documentation
 
+The documentation site is at **<https://iamvighnesh.github.io/hpc-ops-agent/>**. The same pages are in [docs](docs/README.md), which is their only source.
+
 | Topic | Where |
 | --- | --- |
-| Building, testing, the HTTP API, several clusters, local kind clusters | [docs/development.md](docs/development.md) |
-| Deploying with Helm, GPU utilisation and cost settings, releases | [docs/deployment.md](docs/deployment.md) |
+| Quickstart, local kind clusters and how to ask | [docs/quickstart.md](docs/quickstart.md) |
+| Installing with Helm, upgrades and several clusters | [docs/deployment.md](docs/deployment.md) |
+| Connecting GPU utilisation, spot evictions and cost | [docs/README.md](docs/README.md#connect-data) |
+| Permissions, what leaves the cluster, and sign-in | [docs/permissions.md](docs/permissions.md) |
+| The seven tools, the command line, chart values and the HTTP API | [docs/README.md](docs/README.md#reference) |
+| Architecture and decisions | [docs/architecture.md](docs/architecture.md) |
 | Results of a run on a real AKS cluster, with the raw output | [docs/results/aks-2026-12-30.md](docs/results/aks-2026-12-30.md) |
-| What changed in each version | [CHANGELOG.md](CHANGELOG.md) |
-| Sign-in with Microsoft Entra ID or another OpenID Connect provider | [docs/sign-in.md](docs/sign-in.md) |
-| Agent CLI, run records, prompt caching and tracing | [agent/README.md](agent/README.md) |
-| Web UI | [web/README.md](web/README.md) |
 | A mock customer engagement: discovery, success criteria, security review and delivery plan | [docs/engagement.md](docs/engagement.md) |
+| Building, testing and releasing | [docs/development.md](docs/development.md) |
+| What changed in each version | [CHANGELOG.md](CHANGELOG.md) |
 
 ## Design principles
 
