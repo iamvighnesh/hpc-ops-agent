@@ -1,0 +1,2 @@
+aks-spot-38217198-vmss000001  Standard_D2as_v5  OpenCost 0.0185  Azure 0.0185
+aks-system-13584908-vmss000000  Standard_D4as_v7  OpenCost 0.2110  Azure 0.2110

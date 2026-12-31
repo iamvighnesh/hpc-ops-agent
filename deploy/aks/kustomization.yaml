@@ -1,0 +1,50 @@
+# The recorder, Prometheus and OpenCost of the local clusters, changed only where AKS differs.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../gpu-metrics/prometheus.yaml
+  - ../spot-evictions/collector.yaml
+  - ../opencost/opencost.yaml
+configMapGenerator:
+  - name: prometheus
+    namespace: hpc-ops-metrics
+    files: [prometheus.yml]
+patches:
+  # The node label that names an AKS node pool.
+  - target: {kind: Deployment, name: spot-evictions}
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/env/0/name
+        value: POOL_LABEL
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: kubernetes.azure.com/agentpool
+  # An empty, writable price folder instead of the made-up prices. OpenCost then writes its
+  # Azure defaults there and looks up each node's price in Azure's public price list.
+  - target: {kind: Deployment, name: opencost}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: opencost
+      spec:
+        template:
+          spec:
+            securityContext: {fsGroup: 1001}
+            containers:
+              - name: opencost
+                env:
+                  - {name: CLUSTER_ID, value: hpc-ops-aks}
+                volumeMounts:
+                  - {name: prices, mountPath: /etc/opencost, readOnly: false}
+            volumes:
+              - name: prices
+                configMap: null
+                emptyDir: {}
+  - target: {kind: ConfigMap, name: opencost-prices}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: opencost-prices

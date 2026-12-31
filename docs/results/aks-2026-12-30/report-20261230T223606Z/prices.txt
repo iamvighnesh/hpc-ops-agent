@@ -1,0 +1,1 @@
+aks-system-13584908-vmss000000  Standard_D4as_v7  OpenCost 0.2110  Azure not reachable: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain (_ssl.c:1148)

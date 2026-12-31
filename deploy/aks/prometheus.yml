@@ -1,0 +1,14 @@
+global:
+  scrape_interval: 15s
+scrape_configs:
+  # OpenCost publishes prices and allocations here and works costs out from what is stored.
+  # Its namespace and pod labels name the workload, so they must win.
+  - job_name: opencost
+    honor_labels: true
+    scrape_interval: 1m
+    static_configs:
+      - targets: [opencost:9003]
+  # Eviction notices, recorded from Kubernetes events (deploy/spot-evictions/collector.yaml).
+  - job_name: spot-evictions
+    static_configs:
+      - targets: [spot-evictions:8889]

@@ -1,0 +1,226 @@
+{
+  "code": 200,
+  "data": {
+    "Azure/00000000-0000-0000-0000-000000000000/__undefined__/Compute/hpc-ops-aks/Node/Kubernetes/__undefined__/aks-spot-38217198-vmss000001": {
+      "type": "Node",
+      "properties": {
+        "category": "Compute",
+        "provider": "Azure",
+        "account": "00000000-0000-0000-0000-000000000000",
+        "service": "Kubernetes",
+        "cluster": "hpc-ops-aks",
+        "name": "aks-spot-38217198-vmss000001"
+      },
+      "window": {
+        "start": "2026-12-30T00:00:00Z",
+        "end": "2026-12-31T00:00:00Z"
+      },
+      "start": "2026-12-30T00:00:00Z",
+      "end": "2026-12-30T00:00:00Z",
+      "minutes": 0.0,
+      "nodeType": "Standard_D2as_v5",
+      "pool": "spot",
+      "cpuCores": null,
+      "ramBytes": null,
+      "cpuCoreHours": 0.0,
+      "ramByteHours": 0.0,
+      "GPUHours": 0.0,
+      "cpuBreakdown": {
+        "idle": 1,
+        "other": 0,
+        "system": 0,
+        "user": 0
+      },
+      "ramBreakdown": {
+        "idle": 1,
+        "other": 0,
+        "system": 0,
+        "user": 0
+      },
+      "preemptible": 1.0,
+      "discount": 0.0,
+      "cpuCost": 0.128918,
+      "gpuCost": 0.0,
+      "gpuCount": null,
+      "ramCost": 0.0,
+      "adjustment": 0.0,
+      "overhead": {
+        "CpuOverheadFraction": 0.050000000000000044,
+        "RamOverheadFraction": 0.2706176358555769,
+        "OverheadCostFraction": 0.05000000002754046
+      },
+      "totalCost": 0.128918
+    },
+    "Azure/00000000-0000-0000-0000-000000000000/__undefined__/Compute/hpc-ops-aks/Node/Kubernetes/azure:///subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mc_hpc-ops-aks_hpc-ops-aks_uksouth/providers/Microsoft.Compute/virtualMachineScaleSets/aks-spot-38217198-vmss/virtualMachines/0/aks-spot-38217198-vmss000000": {
+      "type": "Node",
+      "properties": {
+        "category": "Compute",
+        "provider": "Azure",
+        "account": "00000000-0000-0000-0000-000000000000",
+        "service": "Kubernetes",
+        "cluster": "hpc-ops-aks",
+        "name": "aks-spot-38217198-vmss000000",
+        "providerID": "azure:///subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mc_hpc-ops-aks_hpc-ops-aks_uksouth/providers/Microsoft.Compute/virtualMachineScaleSets/aks-spot-38217198-vmss/virtualMachines/0"
+      },
+      "window": {
+        "start": "2026-12-30T00:00:00Z",
+        "end": "2026-12-31T00:00:00Z"
+      },
+      "start": "2026-12-30T22:25:00Z",
+      "end": "2026-12-30T22:30:00Z",
+      "minutes": 5.0,
+      "nodeType": "Standard_D2as_v5",
+      "pool": "spot",
+      "cpuCores": 2.0,
+      "ramBytes": 8322961407.999999,
+      "cpuCoreHours": 0.166667,
+      "ramByteHours": 693580117.333333,
+      "GPUHours": 0.0,
+      "cpuBreakdown": {
+        "idle": 1,
+        "other": 0,
+        "system": 0,
+        "user": 0
+      },
+      "ramBreakdown": {
+        "idle": 1,
+        "other": 0,
+        "system": 0,
+        "user": 0
+      },
+      "preemptible": 1.0,
+      "discount": 0.0,
+      "cpuCost": 0.001013,
+      "gpuCost": 0.0,
+      "gpuCount": 0.0,
+      "ramCost": 0.000526,
+      "adjustment": 0.0,
+      "overhead": {
+        "CpuOverheadFraction": 0.050000000000000044,
+        "RamOverheadFraction": 0.2706177690353169,
+        "OverheadCostFraction": 0.1254204612948975
+      },
+      "totalCost": 0.00154
+    },
+    "Azure/00000000-0000-0000-0000-000000000000/__undefined__/Compute/hpc-ops-aks/Node/Kubernetes/azure:///subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mc_hpc-ops-aks_hpc-ops-aks_uksouth/providers/Microsoft.Compute/virtualMachineScaleSets/aks-spot-38217198-vmss/virtualMachines/1/aks-spot-38217198-vmss000001": {
+      "type": "Node",
+      "properties": {
+        "category": "Compute",
+        "provider": "Azure",
+        "account": "00000000-0000-0000-0000-000000000000",
+        "service": "Kubernetes",
+        "cluster": "hpc-ops-aks",
+        "name": "aks-spot-38217198-vmss000001",
+        "providerID": "azure:///subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mc_hpc-ops-aks_hpc-ops-aks_uksouth/providers/Microsoft.Compute/virtualMachineScaleSets/aks-spot-38217198-vmss/virtualMachines/1"
+      },
+      "window": {
+        "start": "2026-12-30T00:00:00Z",
+        "end": "2026-12-31T00:00:00Z"
+      },
+      "start": "2026-12-30T22:40:00Z",
+      "end": "2026-12-31T00:00:00Z",
+      "minutes": 80.0,
+      "nodeType": "Standard_D2as_v5",
+      "pool": "spot",
+      "cpuCores": 2.0,
+      "ramBytes": 8322965504.0,
+      "cpuCoreHours": 2.666667,
+      "ramByteHours": 11097287338.666666,
+      "GPUHours": 0.0,
+      "cpuBreakdown": {
+        "idle": 1,
+        "other": 0,
+        "system": 0,
+        "user": 0
+      },
+      "ramBreakdown": {
+        "idle": 1,
+        "other": 0,
+        "system": 0,
+        "user": 0
+      },
+      "preemptible": 1.0,
+      "discount": 0.0,
+      "cpuCost": 0.016216,
+      "gpuCost": 0.0,
+      "gpuCount": 0.0,
+      "ramCost": 0.008423,
+      "adjustment": 0.0,
+      "overhead": {
+        "CpuOverheadFraction": 0.050000000000000044,
+        "RamOverheadFraction": 0.2706176358555769,
+        "OverheadCostFraction": 0.1254204401940896
+      },
+      "totalCost": 0.024639
+    },
+    "Azure/00000000-0000-0000-0000-000000000000/__undefined__/Compute/hpc-ops-aks/Node/Kubernetes/azure:///subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mc_hpc-ops-aks_hpc-ops-aks_uksouth/providers/Microsoft.Compute/virtualMachineScaleSets/aks-system-13584908-vmss/virtualMachines/0/aks-system-13584908-vmss000000": {
+      "type": "Node",
+      "properties": {
+        "category": "Compute",
+        "provider": "Azure",
+        "account": "00000000-0000-0000-0000-000000000000",
+        "service": "Kubernetes",
+        "cluster": "hpc-ops-aks",
+        "name": "aks-system-13584908-vmss000000",
+        "providerID": "azure:///subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mc_hpc-ops-aks_hpc-ops-aks_uksouth/providers/Microsoft.Compute/virtualMachineScaleSets/aks-system-13584908-vmss/virtualMachines/0"
+      },
+      "window": {
+        "start": "2026-12-30T00:00:00Z",
+        "end": "2026-12-31T00:00:00Z"
+      },
+      "start": "2026-12-30T22:25:00Z",
+      "end": "2026-12-31T00:00:00Z",
+      "minutes": 95.0,
+      "nodeType": "Standard_D4as_v7",
+      "pool": "system",
+      "cpuCores": 4.0,
+      "ramBytes": 16765370368.0,
+      "cpuCoreHours": 6.333333,
+      "ramByteHours": 26545169749.333336,
+      "GPUHours": 0.0,
+      "cpuBreakdown": {
+        "idle": 1,
+        "other": 0,
+        "system": 0,
+        "user": 0
+      },
+      "ramBreakdown": {
+        "idle": 1,
+        "other": 0,
+        "system": 0,
+        "user": 0
+      },
+      "preemptible": 0.0,
+      "discount": 0.0,
+      "cpuCost": 0.21933,
+      "gpuCost": 0.0,
+      "gpuCount": 0.0,
+      "ramCost": 0.11476,
+      "adjustment": 0.0,
+      "overhead": {
+        "CpuOverheadFraction": 0.03500000000000003,
+        "RamOverheadFraction": 0.2624352936692606,
+        "OverheadCostFraction": 0.11312418676396319
+      },
+      "totalCost": 0.33409
+    },
+    "Azure/00000000-0000-0000-0000-000000000000/__undefined__/Management/hpc-ops-aks/ClusterManagement/Kubernetes/__undefined__/__undefined__": {
+      "type": "ClusterManagement",
+      "properties": {
+        "category": "Management",
+        "provider": "Azure",
+        "account": "00000000-0000-0000-0000-000000000000",
+        "service": "Kubernetes",
+        "cluster": "hpc-ops-aks"
+      },
+      "window": {
+        "start": "2026-12-30T00:00:00Z",
+        "end": "2026-12-31T00:00:00Z"
+      },
+      "start": "2026-12-30T00:00:00Z",
+      "end": "2026-12-31T00:00:00Z",
+      "minutes": 1440.0,
+      "totalCost": 0.0
+    }
+  }
+}

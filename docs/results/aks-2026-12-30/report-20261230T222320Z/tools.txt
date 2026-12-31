@@ -1,0 +1,12 @@
+-- get_cluster_summary
+{"cluster":"hpc-ops-aks","kubernetesVersion":"v1.36.6","nodeCount":2,"pools":[{"gpus":0,"name":"spot","nodeCount":1,"spot":true},{"gpus":0,"name":"system","nodeCount":1,"spot":false}]}
+-- get_nodepool_status
+{"asOf":"2026-12-30T22:23:21.944160588Z","cluster":"hpc-ops-aks","pools":[{"gpuAllocated":0,"gpuCapacity":0,"gpuFreeOnReadyNodes":0,"instanceType":"Standard_D2as_v5","name":"spot","nodes":1,"notReadyNodes":[],"readyNodes":1,"spot":true},{"gpuAllocated":0,"gpuCapacity":0,"gpuFreeOnReadyNodes":0,"instanceType":"Standard_D4as_v7","name":"system","nodes":1,"notReadyNodes":[],"readyNodes":1,"spot":false}]}
+-- get_job_queue
+{"asOf":"2026-12-30T22:23:21.993750907Z","cluster":"hpc-ops-aks","queues":[{"admitted":[],"admittedGpus":0,"admittedWorkloads":0,"cohort":"","flavors":[],"freeGpus":0,"gpuQuota":0,"name":"batch","oldestPendingMinutes":0,"pending":[{"fitsInFlavor":"","fitsInFreeGpus":false,"gpus":0,"localQueue":"batch","name":"spot-worker","namespace":"team-batch","priority":0,"waitMinutes":0,"workloadName":"job-spot-worker-dd2cf"}],"pendingGpus":0,"pendingWorkloads":1,"queueingStrategy":"BestEffortFIFO","withinQueuePreemption":"Never"}]}
+-- get_spot_eviction_risk
+{"asOf":"2026-12-30T22:23:22.018434948Z","cluster":"hpc-ops-aks","hoursWithData":0.02,"pools":[{"evictionRate":0,"evictions":0,"nodes":1,"pool":"spot","risk":"low"}],"windowHours":24}
+-- get_gpu_utilization
+{"allocatedGpus":0,"asOf":"2026-12-30T22:23:22.033277345Z","avgUtilPercent":0,"cluster":"hpc-ops-aks","idleGpuEquivalents":0,"underutilizedBelowPercent":30,"windowMinutes":60,"workloads":[]}
+-- get_cost_summary FAILED
+read cost allocations: OpenCost has no costs for these days; it needs data from a whole UTC day, so a new installation has none until the next day

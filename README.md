@@ -4,7 +4,7 @@ An AI agent that answers operations questions about Kubernetes GPU and HPC clust
 
 ![The web UI on a simulated five-cluster fleet, investigating why sweep-a is pending on research-eastus](docs/images/demo.gif)
 
-> **Status:** milestone 1, a read-only agent, targets February 2027. The MCP server, the agent (single and multi-agent), the web UI, sign-in, the Helm chart and the local test clusters are built. On real clusters, all seven tools read live data; spot eviction history needs a small recorder and starts when it is installed. All demo data is simulated and labelled as such.
+> **Status:** milestone 1, a read-only agent, targets February 2027. The MCP server, the agent (single and multi-agent), the web UI, sign-in, the Helm chart and the local test clusters are built. On real clusters, all seven tools read live data; spot eviction history needs a small recorder and starts when it is installed. Spot evictions, node prices and costs were also [checked on a real AKS cluster](docs/results/aks-2026-12-30.md) without GPUs. All demo data is simulated and labelled as such.
 
 ## What it does
 
@@ -57,6 +57,7 @@ Open <http://localhost:5173>. Every question is a real agent run and costs model
 | --- | --- |
 | Building, testing, the HTTP API, several clusters, local kind clusters | [docs/development.md](docs/development.md) |
 | Deploying with Helm, GPU utilisation and cost settings, releases | [docs/deployment.md](docs/deployment.md) |
+| Results of a run on a real AKS cluster, with the raw output | [docs/results/aks-2026-12-30.md](docs/results/aks-2026-12-30.md) |
 | What changed in each version | [CHANGELOG.md](CHANGELOG.md) |
 | Sign-in with Microsoft Entra ID or another OpenID Connect provider | [docs/sign-in.md](docs/sign-in.md) |
 | Agent CLI, run records, prompt caching and tracing | [agent/README.md](agent/README.md) |
