@@ -4,7 +4,7 @@
 #
 # It fits real clusters as well as kind. Before applying it, set POOL_LABEL to the cluster's
 # poolLabel, and make Prometheus scrape port 8889 of the spot-evictions Service
-# (docs/deployment.md, "Spot evictions").
+# (docs/spot-evictions.md).
 ---
 apiVersion: v1
 kind: ServiceAccount

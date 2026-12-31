@@ -1,0 +1,19 @@
+---
+import Default from "@astrojs/starlight/components/Sidebar.astro";
+import SectionNav from "./SectionNav.astro";
+---
+
+<div class="sections"><SectionNav /></div>
+<Default><slot /></Default>
+
+<style>
+  .sections {
+    overflow-x: auto;
+    margin-bottom: 1rem;
+  }
+  @media (min-width: 72rem) {
+    .sections {
+      display: none;
+    }
+  }
+</style>

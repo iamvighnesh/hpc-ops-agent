@@ -16,6 +16,10 @@ __pycache__/
 # Node / TypeScript
 node_modules/
 web/dist/
+site/dist/
+site/.astro/
+# Copied from docs/ by every build
+site/src/content/docs/
 
 # Agent run records and local data
 runs/
