@@ -35,6 +35,27 @@ The app is then at <http://localhost:8000>. A login from `ant auth login` stays 
 
 CI runs the same two scripts on every pull request that touches the app, with no API key and no model calls.
 
+## Try it on AKS
+
+`deploy/aks.sh` runs the published release on a small AKS cluster with one normal node, spot nodes and no GPUs. It checks what kind cannot: a real eviction notice from Azure, and real Azure prices.
+
+```bash
+az login
+bash deploy/aks.sh check
+bash deploy/aks.sh up
+bash deploy/aks.sh report
+bash deploy/aks.sh evict
+bash deploy/aks.sh report
+bash deploy/aks.sh down
+```
+
+- **Cost:** the nodes, disks, load balancer and public IP address cost money from `up` until `down`, which deletes the resource group and everything in it.
+- **Subscription:** spot nodes need a standard pay-as-you-go, Enterprise Agreement, sponsored or partner subscription. Visual Studio, dev/test and free-credit subscriptions do not offer them. `check` creates nothing and reports the offer and the quota.
+- **Little quota:** `aks.sh sizes` lists the sizes for the normal node that the subscription has quota for. `SYSTEM_SIZE`, `SPOT_SIZE`, `SPOT_NODES` and `LOCATION` change the cluster, for example `SPOT_NODES=1 bash deploy/aks.sh up`. One spot node is enough. `up` needs the same settings each time.
+- **After an eviction:** AKS does not replace the node. Another `up` scales the spot pool back to `SPOT_NODES`.
+- **Cost data:** `get_cost_summary` fails until the cluster has run past midnight UTC, because it reports whole past days.
+- **Kubeconfig and evidence:** both go to `~/hpc-ops-aks`, so the usual kubeconfig is left alone.
+
 ## Sign-in decides how the app is reached
 
 An open app would let anyone who can reach it ask about the clusters and read every recorded run. The API therefore refuses to listen beyond its own machine while sign-in is off ([sign-in.md](sign-in.md)), and the chart keeps that rule:
@@ -248,7 +269,11 @@ What the figures mean:
 - **Repeats:** notices for one node within ten minutes count as one eviction.
 - **Windows:** up to 168 hours, if Prometheus keeps its data that long.
 
-The path is tested on kind with made-up events. It has not run on AKS or AWS yet: the reasons in the table come from Microsoft's documentation and from the source code of the two AWS tools. Google Cloud is not covered.
+What has been tested:
+
+- **AKS:** one eviction on 30 December 2026, with Kubernetes 1.36.6 in UK South. Azure was asked to evict a spot node with `az vmss simulate-eviction`. AKS posted `PreemptScheduled` 37 seconds later, and the recorder counted it once, under the right pool. An eviction that Azure starts by itself has not been observed yet. The [results page](results/aks-2026-12-30.md) has the raw output, and [Try it on AKS](#try-it-on-aks) repeats the test.
+- **AWS:** not tested. The two reasons come from the source code of the tools.
+- **Google Cloud:** not covered.
 
 ## Cost
 
@@ -276,6 +301,7 @@ What the figures mean:
 - **Days:** whole UTC days before today. A day when OpenCost was installed or down for some hours counts as a day with data, although its cost is too low.
 - **Idle:** the cost of capacity that no pod requested, in the namespace `__idle__`. OpenCost charges a pod for the larger of what it requests and what it uses, so a pod that holds a GPU without using it is not idle here. GPU utilisation shows that.
 - **Network:** includes load balancers.
+- **New nodes:** OpenCost 1.122.0 can list a new node twice, once without its cloud ID, and add a price for it that does not depend on running time. In the [AKS run](results/aks-2026-12-30.md#the-cost-of-the-day) that added 0.13 USD. It matters on short-lived clusters and on pools whose nodes are replaced often.
 - **Left out:** the managed control plane's fee and anything outside the cluster, such as storage accounts and egress that OpenCost is not set up to measure.
 
 A request for many days on a large cluster can take a while, because OpenCost computes each day from Prometheus. The tool gives up after two minutes.

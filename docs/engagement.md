@@ -112,7 +112,7 @@ Out of scope:
 | Item | Status |
 | --- | --- |
 | Read-only MCP server, agent, web UI, sign-in, Helm chart | Built and tested on local kind clusters and in CI |
-| Utilisation, cost and spot evictions from real data sources | Built; tested on kind with simulated GPU nodes, not on a real AKS cluster |
+| Utilisation, cost and spot evictions from real data sources | Built; tested on kind with simulated GPU nodes. Spot evictions and node prices also tested on a small AKS cluster without GPUs |
 | Golden eval cases and a calibrated judge | Built for two questions on simulated data |
 | Contoso, its clusters, tickets and targets | Fictional |
 | Baseline times, adoption and other pilot results | Not measured: no pilot has run |
