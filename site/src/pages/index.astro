@@ -2,8 +2,8 @@
 import { Image } from "astro:assets";
 import { Icon } from "@astrojs/starlight/components";
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
-import answerDark from "../assets/answer-dark.png";
-import answerLight from "../../../docs/images/answer.png";
+import answerDark from "../assets/gpu-waste-dark.png";
+import answerLight from "../../../docs/images/gpu-waste.png";
 import { url } from "../sections";
 
 const starts = [
@@ -56,7 +56,8 @@ const evals = [
   ["Off-topic and scope questions", "24 of 24", "runs behave as they should"],
 ];
 const github = "https://github.com/iamvighnesh/hpc-ops-agent";
-const alt = "The web UI explaining why rl-sweep-1 is pending, with a table of quota for each flavor";
+const alt =
+  "The web UI showing that notebook holds the only GPU of a real cluster at 0% use and stops train from starting";
 ---
 
 <StarlightPage
@@ -93,7 +94,7 @@ const alt = "The web UI explaining why rl-sweep-1 is pending, with a table of qu
       <figure>
         <Image class="light:sl-hidden" src={answerDark} alt={alt} width={1120} loading="eager" />
         <Image class="dark:sl-hidden" src={answerLight} alt={alt} width={1120} loading="eager" />
-        <figcaption class="small">A recorded answer about a simulated cluster.</figcaption>
+        <figcaption class="small">A recorded answer about a real cluster with one NVIDIA L4. <a href={url("results/scaleway-2027-01-01")}>See the run</a>.</figcaption>
       </figure>
     </section>
 
@@ -157,14 +158,18 @@ const alt = "The web UI explaining why rl-sweep-1 is pending, with a table of qu
         </p>
       </div>
       <div>
-        <h2>Checked on real AKS</h2>
+        <h2>Checked on real clusters</h2>
         <p class="figure">37 seconds</p>
         <p>
           from asking Azure to evict a spot node to the notice that the agent counts. Node prices
-          matched Azure’s price list for both node sizes. The cluster had no GPUs, so GPU metrics on
-          Azure are still untested.
+          matched Azure’s price list for both node sizes. On a separate cluster with a real NVIDIA
+          L4, the agent found the job that held the GPU at 0% use, as <code>nvidia-smi</code> did.
         </p>
-        <p><a href={url("results/aks-2026-12-30")}>Read the results and the raw output</a></p>
+        <p>
+          Results and raw output: <a href={url("results/aks-2026-12-30")}>AKS</a>, <a
+            href={url("results/scaleway-2027-01-01")}>GPU</a
+          >
+        </p>
       </div>
     </section>
 

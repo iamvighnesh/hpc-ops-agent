@@ -1,0 +1,8 @@
+-- get_cluster_summary
+{"cluster":"hpc-ops-scaleway","kubernetesVersion":"v1.37.4","nodeCount":1,"pools":[{"gpus":1,"name":"gpu","nodeCount":1,"spot":false}]}
+-- get_nodepool_status
+{"asOf":"2027-01-01T13:28:49.457446917Z","cluster":"hpc-ops-scaleway","pools":[{"gpuAllocated":1,"gpuCapacity":1,"gpuFreeOnReadyNodes":0,"instanceType":"L4-1-24G","name":"gpu","nodes":1,"notReadyNodes":[],"readyNodes":1,"spot":false}]}
+-- get_job_queue
+{"asOf":"2027-01-01T13:28:49.558712088Z","cluster":"hpc-ops-scaleway","queues":[{"admitted":[{"admittedMinutes":12,"flavor":"gpu","gpus":1,"localQueue":"gpu","name":"notebook","namespace":"team-gpu","priority":0,"workloadName":"job-notebook-4b624"}],"admittedGpus":1,"admittedWorkloads":1,"cohort":"","flavors":[{"admittedGpus":1,"freeGpus":0,"gpuFreeOnReadyNodes":0,"gpuQuota":1,"name":"gpu","nodeLabels":{"nvidia.com/gpu.present":"true"}}],"freeGpus":0,"gpuQuota":1,"name":"gpu","oldestPendingMinutes":12,"pending":[{"fitsInFlavor":"","fitsInFreeGpus":false,"gpus":1,"localQueue":"gpu","name":"train","namespace":"team-gpu","priority":0,"waitMinutes":12,"workloadName":"job-train-3ae6f"}],"pendingGpus":1,"pendingWorkloads":1,"queueingStrategy":"BestEffortFIFO","withinQueuePreemption":"Never"}]}
+-- get_gpu_utilization
+{"allocatedGpus":1,"asOf":"2027-01-01T13:28:49.700475596Z","avgUtilPercent":0,"cluster":"hpc-ops-scaleway","idleGpuEquivalents":1,"underutilizedBelowPercent":30,"windowMinutes":60,"workloads":[{"avgMemoryUsedPercent":0,"avgUtilPercent":0,"gpus":1,"idleGpuEquivalents":1,"namespace":"team-gpu","pool":"gpu","underutilized":true,"workload":"notebook"}]}

@@ -1,0 +1,1 @@
+nvidia-smi, notebook: 0.0% busy, 0.0% of memory used, 39 readings

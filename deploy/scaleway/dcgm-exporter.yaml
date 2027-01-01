@@ -1,0 +1,54 @@
+# NVIDIA's dcgm-exporter, for a cluster whose GPU operator does not run it. deploy/scaleway.sh
+# applies this only when the operator has no exporter of its own.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dcgm-exporter
+  namespace: hpc-ops-metrics
+spec:
+  selector:
+    matchLabels: {app: dcgm-exporter}
+  template:
+    metadata:
+      labels: {app: dcgm-exporter}
+    spec:
+      automountServiceAccountToken: false
+      # Shows the exporter the GPU without requesting it, so that jobs can still have it.
+      runtimeClassName: nvidia
+      nodeSelector: {nvidia.com/gpu.present: "true"}
+      containers:
+        - name: dcgm-exporter
+          image: nvcr.io/nvidia/k8s/dcgm-exporter:4.10.0
+          env:
+            - {name: NVIDIA_VISIBLE_DEVICES, value: all}
+            - {name: DCGM_EXPORTER_LISTEN, value: ":9400"}
+            # Names the pod that holds each GPU, which the agent's tool needs.
+            - {name: DCGM_EXPORTER_KUBERNETES, value: "true"}
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+          ports:
+            - {name: metrics, containerPort: 9400}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          # As in NVIDIA's own example: root and SYS_ADMIN, for the profiling metrics.
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL], add: [SYS_ADMIN]}
+          volumeMounts:
+            - {name: pod-resources, mountPath: /var/lib/kubelet/pod-resources, readOnly: true}
+      volumes:
+        - name: pod-resources
+          hostPath: {path: /var/lib/kubelet/pod-resources, type: Directory}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dcgm-exporter
+  namespace: hpc-ops-metrics
+spec:
+  selector: {app: dcgm-exporter}
+  ports:
+    - {name: metrics, port: 9400, targetPort: metrics}

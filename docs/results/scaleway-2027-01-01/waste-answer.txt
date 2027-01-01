@@ -1,0 +1,36 @@
+On **hpc-ops-scaleway**, the only GPU in the cluster is held but not used. The `notebook` workload in `team-gpu` has 1 GPU and has run at **0% utilisation with 0% GPU memory used**. It's also stopping the `train` job from starting. I can't tell you what this costs because the cost tool has no data for this cluster.
+
+### Evidence (hpc-ops-scaleway, real data, not simulated)
+
+| Workload | Namespace | Pool | GPUs | Avg util | Avg memory used | Idle GPU-equivalents | Underutilised |
+|---|---|---|---|---|---|---|---|
+| notebook | team-gpu | gpu | 1 | 0% | 0% | 1 | yes (threshold is 30%) |
+
+- **Utilisation:** This is averaged up to 13:29:16Z (2027-01-01) over a 60-minute window, or since the workload started if that's later. `notebook` was admitted only **12 minutes** ago, so the 0% covers about 12 minutes. That's a short sample.
+- **Pool `gpu`:** 1 on-demand `L4-1-24G` node, which is Ready. GPU capacity is 1, with 1 allocated and **0 free GPUs on Ready nodes**. Because it's on-demand, you pay for this GPU whether or not it's used.
+- **Queue `gpu`:** The `gpu` flavor has a quota of 1 and **0 free quota (freeGpus)**. `train` (1 GPU, workload `job-train-3ae6f`) has been pending for **12 minutes** and doesn't fit any flavor. Within-queue preemption is `Never` and the queue has no cohort, so `train` waits until `notebook` releases the GPU.
+
+```mermaid
+flowchart LR
+  N["notebook (1 GPU, 0% util)"] -->|holds the only quota and GPU| F["flavor gpu: quota 1, freeGpus 0"]
+  F -->|blocks| T["train (1 GPU, pending 12 min)"]
+```
+
+### What I can't tell you
+- **Spend:** `get_cost_summary` has no data for hpc-ops-scaleway, so I can't say what this GPU has cost.
+- **Whether the notebook is in use:** A notebook can sit at 0% between cells and still be in active use. Check with its owner before stopping it.
+
+### Recommended actions (for an operator)
+1. Ask the `team-gpu` owner whether `notebook` is still needed. It has run for 12 minutes without using the GPU, and pausing it would lose any unsaved notebook state.
+2. If it's not needed, pause it by deactivating its Workload. This frees the 1 GPU of quota and the 1 GPU on the `gpu` pool's Ready node. I'm assuming `train` will fit on that single L4 node; the tools don't show pod-to-node fit.
+
+```bash
+# Read-only check first
+kubectl get workload job-notebook-4b624 -n team-gpu -o wide
+kubectl describe workload job-notebook-4b624 -n team-gpu
+
+# Changes the cluster: deactivates notebook's Workload, evicting its pod and releasing its 1 GPU in flavor "gpu"
+kubectl patch workload job-notebook-4b624 -n team-gpu --type=merge -p '{"spec":{"active":false}}'
+```
+
+3. If notebooks often sit idle, consider giving them their own small quota or a lower priority, so they can't hold the only GPU while training jobs wait.

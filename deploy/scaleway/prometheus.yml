@@ -1,0 +1,8 @@
+global:
+  scrape_interval: 15s
+scrape_configs:
+  # The exporter's own namespace and pod labels name the pod that holds the GPU.
+  - job_name: dcgm-exporter
+    honor_labels: true
+    static_configs:
+      - targets: [EXPORTER] # deploy/scaleway.sh puts the address here

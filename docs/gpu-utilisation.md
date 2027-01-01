@@ -38,4 +38,8 @@ Azure, Google and AWS managed Prometheus expect short-lived cloud credentials. A
 
 ## Not covered
 
-GPUs split with MIG, which report no utilisation through these metrics and show up as `unmeasured`, and GPUs that several pods share. A job that has just started can look underutilised while it loads its data.
+GPUs split with MIG, which report no utilisation through these metrics and show up as `unmeasured`, and GPUs that several pods share. A job that has just started can look underutilised while it loads its data, or because the exporter's first reading is still 0.
+
+## Checked on a real GPU
+
+On one NVIDIA L4, the tool showed 0% for an idle job, as `nvidia-smi` did, and 92.31% for a job that `nvidia-smi` showed at 100%. The difference is the job's first minute, when the exporter can still show the previous job's figure. A reading for a job that has just started can therefore be wrong. The [results page](results/scaleway-2027-01-01.md) has the raw output.
