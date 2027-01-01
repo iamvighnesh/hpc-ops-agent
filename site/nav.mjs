@@ -8,7 +8,7 @@ export const sections = [
     label: "Guides",
     groups: [
       { label: "Get started", pages: ["overview", "quickstart", "local-clusters", "asking-questions"] },
-      { label: "Install", pages: ["deployment", "several-clusters", "upgrade-and-remove", "aks-trial"] },
+      { label: "Install", pages: ["deployment", "several-clusters", "upgrade-and-remove", "aks-trial", "scaleway-trial"] },
       { label: "Connect data", pages: ["gpu-utilisation", "spot-evictions", "cost"] },
       { label: "Secure", pages: ["permissions", "sign-in", "entra-id"] },
       { label: "Operate", pages: ["postgres-hosting", "fleet-sweep", "tracing", "troubleshooting"] },
@@ -57,7 +57,7 @@ export const sections = [
   {
     label: "Results",
     groups: [
-      { label: "Results", pages: ["evals", "results/aks-2026-12-30", "engagement"] },
+      { label: "Results", pages: ["evals", "results/aks-2026-12-30", "results/scaleway-2027-01-01", "engagement"] },
       { label: "Project", pages: ["development", "releasing", "changelog"] },
     ],
   },

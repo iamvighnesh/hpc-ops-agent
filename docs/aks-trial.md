@@ -25,4 +25,4 @@ bash deploy/aks.sh down
 
 ## What an earlier run found
 
-The [results of the run on 30 December 2026](results/aks-2026-12-30.md) include the raw output. That cluster had no GPUs, and neither does this one, so the script does not test GPU utilisation.
+The [results of the run on 30 December 2026](results/aks-2026-12-30.md) include the raw output. That cluster had no GPUs, and neither does this one, so the script does not test GPU utilisation. [Try it on a GPU](scaleway-trial.md) does.

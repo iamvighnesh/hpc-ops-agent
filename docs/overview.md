@@ -32,6 +32,6 @@ A source that is not set up makes only its own tool unavailable. The other tools
 
 ## Status
 
-Milestone 1, a read-only agent, targets February 2027. The MCP server, the agent, the web UI, sign-in, the Helm chart and the local test clusters are built. All seven tools can read live data. Node prices, costs and one spot eviction were checked on [a real AKS cluster](results/aks-2026-12-30.md) without GPUs, so GPU metrics on Azure are still untested.
+Milestone 1, a read-only agent, targets February 2027. The MCP server, the agent, the web UI, sign-in, the Helm chart and the local test clusters are built. All seven tools can read live data. Node prices, costs and one spot eviction were checked on [a real AKS cluster](results/aks-2026-12-30.md), and GPU utilisation on [a real NVIDIA L4](results/scaleway-2027-01-01.md).
 
 All demo data is simulated and labelled as such.

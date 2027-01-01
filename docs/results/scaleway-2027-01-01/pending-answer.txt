@@ -1,0 +1,41 @@
+On **hpc-ops-scaleway**, `train` is pending because the `gpu` queue's only GPU is held by `notebook`, and the cluster has no other GPU to give it. That GPU has shown **0% use** since `notebook` started. The queue and pool figures are from 2027-01-01 13:28 UTC.
+
+### What's blocking it
+
+| Item | Value (hpc-ops-scaleway) |
+|---|---|
+| `train` (team-gpu) | needs 1 GPU, priority 0, waiting **12 min**, `fitsInFlavor` empty |
+| ClusterQueue `gpu`, flavor `gpu` | quota 1 GPU, 1 admitted, free quota (`freeGpus`) **0** |
+| Free GPUs on Ready nodes (`gpuFreeOnReadyNodes`), flavor `gpu` | **0** |
+| Node pool `gpu` | 1 node (L4-1-24G, on-demand), 1 Ready, GPU capacity **1**, 1 GPU allocated |
+| Holder: `notebook` (team-gpu) | 1 GPU, priority 0, admitted **12 min** ago in flavor `gpu` |
+
+```mermaid
+flowchart LR
+  T[train - 1 GPU, pending 12 min] -->|needs quota in| F[flavor gpu: quota 1, freeGpus 0]
+  N[notebook - 1 GPU, 0% use] -->|holds| F
+  F --> P[pool gpu: capacity 1 GPU, 0 free on Ready nodes]
+```
+
+- **No borrowing:** the queue's `cohort` is empty, so it can't borrow quota from another queue.
+- **No preemption:** `withinQueuePreemption` is `Never`. Both jobs also have priority 0, so `train` couldn't preempt `notebook` anyway.
+- **More quota alone won't help:** the pool has only 1 GPU, so pods couldn't start even with a bigger quota.
+
+### How the blocking GPU is being used
+`notebook` has averaged **0% GPU use and 0% GPU memory** on its 1 GPU, which is 1 idle GPU-equivalent. This covers the 12 minutes since it started, inside the tool's 60-minute window up to 13:28:56 UTC.
+
+### Options (for an operator)
+1. **Pause `notebook`** if its owner agrees. This frees 1 GPU of quota and 1 GPU on the node in flavor `gpu`, which covers `train`'s 1-GPU request. Going by the figures above, pausing it would lose little, but it is interactive and may simply be between sessions.
+2. **Wait** for `notebook` to finish. The tools don't show when that will be.
+3. **Add capacity:** add a second GPU node to pool `gpu` *and* raise the `gpu` ClusterQueue quota. It needs both, not just one.
+
+For option 1, check first:
+```bash
+kubectl get workload job-notebook-4b624 -n team-gpu -o wide
+kubectl describe workload job-train-3ae6f -n team-gpu
+```
+Then pause `notebook`. This evicts its pod and frees its 1 GPU in flavor `gpu`:
+```bash
+kubectl patch workload job-notebook-4b624 -n team-gpu --type=merge -p '{"spec":{"active":false}}'
+```
+To resume it later, set `spec.active` back to `true`. It would then wait for quota again.

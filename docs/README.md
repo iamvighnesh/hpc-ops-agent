@@ -15,6 +15,7 @@ These pages are the source of the [documentation site](https://iamvighnesh.githu
 - [Several clusters](several-clusters.md)
 - [Upgrade and remove](upgrade-and-remove.md)
 - [Try it on AKS](aks-trial.md)
+- [Try it on a GPU](scaleway-trial.md)
 
 ## Connect data
 
@@ -55,6 +56,7 @@ These pages are the source of the [documentation site](https://iamvighnesh.githu
 
 - [Evals](evals.md)
 - [A run on a real AKS cluster](results/aks-2026-12-30.md)
+- [A run on a real GPU](results/scaleway-2027-01-01.md)
 - [A mock customer engagement](engagement.md)
 - [Development](development.md)
 - [Releases](releasing.md)

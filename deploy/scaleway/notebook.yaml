@@ -1,0 +1,67 @@
+# A queue with quota for one GPU, and a job that holds that GPU without using it.
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: gpu
+spec:
+  nodeLabels:
+    nvidia.com/gpu.present: "true" # set by NVIDIA's GPU operator
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: gpu
+spec:
+  namespaceSelector: {}
+  queueingStrategy: BestEffortFIFO
+  resourceGroups:
+    - coveredResources: [nvidia.com/gpu, cpu, memory]
+      flavors:
+        - name: gpu
+          resources:
+            - {name: nvidia.com/gpu, nominalQuota: 1}
+            - {name: cpu, nominalQuota: 2}
+            - {name: memory, nominalQuota: 8Gi}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-gpu
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: gpu
+  namespace: team-gpu
+spec:
+  clusterQueue: gpu
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: notebook
+  namespace: team-gpu
+  labels:
+    kueue.x-k8s.io/queue-name: gpu
+spec:
+  backoffLimit: 20
+  suspend: true # Kueue resumes it
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: main
+          image: ubuntu:24.04
+          command: [sleep, infinity]
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {memory: 1Gi, nvidia.com/gpu: 1}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}

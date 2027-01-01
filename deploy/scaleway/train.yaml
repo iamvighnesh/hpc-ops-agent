@@ -1,0 +1,31 @@
+# A job that keeps one GPU busy with NVIDIA's n-body sample. It waits while the notebook job
+# (notebook.yaml) holds the only GPU of the queue.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train
+  namespace: team-gpu
+  labels:
+    kueue.x-k8s.io/queue-name: gpu
+spec:
+  backoffLimit: 20
+  suspend: true # Kueue resumes it
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: main
+          image: nvcr.io/nvidia/k8s/cuda-sample:nbody-cuda11.7.1
+          args: [-benchmark, -numbodies=512000, -i=1000000]
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {memory: 2Gi, nvidia.com/gpu: 1}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}

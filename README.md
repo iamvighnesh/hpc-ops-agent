@@ -4,7 +4,11 @@ An AI agent that answers operations questions about Kubernetes GPU and HPC clust
 
 ![The web UI on a simulated five-cluster fleet, investigating why sweep-a is pending on research-eastus](docs/images/demo.gif)
 
-> **Status:** milestone 1, a read-only agent, targets February 2027. The MCP server, the agent (single and multi-agent), the web UI, sign-in, the Helm chart and the local test clusters are built. On real clusters, all seven tools read live data; spot eviction history needs a small recorder and starts when it is installed. Spot evictions, node prices and costs were also [checked on a real AKS cluster](docs/results/aks-2026-12-30.md) without GPUs. All demo data is simulated and labelled as such.
+> **Status:** milestone 1, a read-only agent, targets February 2027. The MCP server, the agent (single and multi-agent), the web UI, sign-in, the Helm chart and the local test clusters are built. On real clusters, all seven tools read live data; spot eviction history needs a small recorder and starts when it is installed. GPU utilisation was also [checked on a real NVIDIA L4](docs/results/scaleway-2027-01-01.md), and spot evictions, node prices and costs [on a real AKS cluster](docs/results/aks-2026-12-30.md). All demo data is simulated and labelled as such.
+
+A recorded answer about the real NVIDIA L4, where one job held the only GPU and did nothing:
+
+![The answer in the web UI: notebook holds the cluster's only GPU at 0% utilisation and stops train from starting](docs/images/gpu-waste.png)
 
 ## What it does
 
@@ -64,6 +68,7 @@ The documentation site is at **<https://iamvighnesh.github.io/hpc-ops-agent/>**.
 | The seven tools, the command line, chart values and the HTTP API | [docs/README.md](docs/README.md#reference) |
 | Architecture and decisions | [docs/architecture.md](docs/architecture.md) |
 | Results of a run on a real AKS cluster, with the raw output | [docs/results/aks-2026-12-30.md](docs/results/aks-2026-12-30.md) |
+| Results of a run on a real GPU, with the raw output | [docs/results/scaleway-2027-01-01.md](docs/results/scaleway-2027-01-01.md) |
 | A mock customer engagement: discovery, success criteria, security review and delivery plan | [docs/engagement.md](docs/engagement.md) |
 | Building, testing and releasing | [docs/development.md](docs/development.md) |
 | What changed in each version | [CHANGELOG.md](CHANGELOG.md) |
