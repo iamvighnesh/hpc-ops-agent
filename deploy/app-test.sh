@@ -59,9 +59,31 @@ import json, sys
 fleet = json.load(sys.stdin)
 card = next(c for c in fleet["clusters"] if c["name"] == sys.argv[1])
 assert "get_gpu_utilization" not in card["notCovered"], "GPU utilisation is not covered"
-titles = [item["title"] for item in fleet["attention"] if item["rule"] == "underutilized"]
-assert titles == ["eval-e averages 12% GPU utilisation"], titles
-' "$CONTEXT" || fail "the pod did not read GPU utilisation from Prometheus"
+' "$CONTEXT" || fail "the pod has no Prometheus setting"
+  # A new job has no figure for its first minutes, and sweeps are 5 minutes apart. So call
+  # the tool in the pod until every job has one.
+  kubectl -n "$NAMESPACE" exec -i "deployment/$RELEASE" -- python - "$CONTEXT" <<'PY' \
+    || fail "the pod did not read GPU utilisation from Prometheus"
+import asyncio, json, os, sys
+from hpc_ops.mcp_tools import McpTools
+
+async def main():
+    args = ["-clusters", "/etc/hpc-ops/config/clusters.yaml"]
+    async with McpTools(os.environ["HPC_OPS_MCP_SERVER"], args) as tools:
+        for _ in range(60):
+            out = await tools.call("get_gpu_utilization", {"cluster": sys.argv[1]})
+            if not out.is_error and "unmeasured" not in json.loads(out.text):
+                break
+            await asyncio.sleep(5)
+    print("     ", out.text)
+    assert not out.is_error, "the tool failed"
+    usage = json.loads(out.text)
+    assert "unmeasured" not in usage, "some jobs still have no figure"
+    idle = {w["workload"]: w["avgUtilPercent"] for w in usage["workloads"] if w["underutilized"]}
+    assert idle == {"eval-e": 12}, idle
+
+asyncio.run(main())
+PY
   ok "the pod reads GPU utilisation from Prometheus"
 fi
 
