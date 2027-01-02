@@ -245,9 +245,9 @@ func TestGPUUsageMatchesTheDefaultScenario(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Right after make up, Prometheus may not have scraped every pod yet.
+	// A pod has no average until about four minutes after it starts.
 	var got []backend.GPUUsage
-	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(5 * time.Second) {
+	for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
 		got, err = b.GPUUsage(context.Background())
 		if err == nil && !slices.ContainsFunc(got, func(u backend.GPUUsage) bool { return u.Unmeasured }) {
 			break

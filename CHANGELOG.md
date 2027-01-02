@@ -2,6 +2,27 @@
 
 Each version covers the app, the container image and the Helm chart, which share one number. The [release workflow](.github/workflows/release.yml) publishes a version's section as its GitHub release notes. Versions before 0.14.0 were not released.
 
+## 0.17.1 (2027-01-02)
+
+GPU figures no longer include a job's first two minutes, after a run on a real GPU gave a wrong answer.
+
+### Added
+
+- Scripts, guides and results for a run on AKS and a run on a real NVIDIA L4. (#79, #82)
+- A documentation site at <https://iamvighnesh.github.io/hpc-ops-agent/>. (#81)
+
+### Fixed
+
+- `get_gpu_utilization` leaves out a pod's first two minutes, when the exporter can still report the GPU's previous pod. An idle job could show as fully busy, and a busy one as idle. (#84)
+- A workload that is too new to measure is listed under `unmeasured` with the new optional field `justStarted`. (#84)
+- A tool without a data source says that none is set up for the cluster, instead of "not available from the kube backend yet". (#84)
+- The fleet view says "1 GPU" instead of "1 GPUs". (#84)
+
+### Known limits
+
+- The fix was checked against metrics recorded on a real GPU, and has not run on one yet.
+- An exporter that reads GPUs less often than every two minutes can still report the previous pod.
+
 ## 0.17.0 (2026-12-27)
 
 Spot evictions now come from real clusters, so every tool can work on real data.

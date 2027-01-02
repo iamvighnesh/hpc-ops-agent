@@ -30,16 +30,17 @@ Azure, Google and AWS managed Prometheus expect short-lived cloud credentials. A
 ## How the numbers come about
 
 - **Which workloads:** every pod that holds GPUs now, from the Kubernetes API. Pods are grouped under the same job names that the job queue tool uses.
-- **Utilisation:** the average over the last hour, or since the pod started. DCGM counts a GPU as busy while any kernel runs on it, so a high figure does not prove that the GPU is well used, but a low one does show waste.
+- **Utilisation:** the average over the last hour, or since two minutes after the pod started. DCGM counts a GPU as busy while any kernel runs on it, so a high figure does not prove that the GPU is well used, but a low one does show waste.
 - **Memory:** used as a share of used plus free.
 - **Metric names:** dcgm-exporter 4.9 renamed its default metrics (`DCGM_FI_DEV_GPU_UTIL` became `DCGM_FI_DEV_GPU_UTIL_RATIO`, for example). Both sets work, also side by side during an upgrade.
 - **Pod labels:** `exported_namespace` and `exported_pod`, or `namespace` and `pod` when the scrape config sets `honor_labels`. The exporter must have its Kubernetes pod mapping on.
+- **New pods:** the first two minutes are left out, because the exporter can still report the GPU's previous pod. Until there is an average, which can take about four minutes, the workload is listed as `unmeasured` with `justStarted`.
 - **No metrics:** GPUs that are held but have no metrics are listed as `unmeasured` and left out of the totals. They are never reported as idle.
 
 ## Not covered
 
-GPUs split with MIG, which report no utilisation through these metrics and show up as `unmeasured`, and GPUs that several pods share. A job that has just started can look underutilised while it loads its data, or because the exporter's first reading is still 0.
+GPUs split with MIG, which report no utilisation through these metrics and show up as `unmeasured`, and GPUs that several pods share. A job can look underutilised in its first minutes while it loads its data. An exporter that reads GPUs less often than every two minutes can still report the previous pod.
 
 ## Checked on a real GPU
 
-On one NVIDIA L4, the tool showed 0% for an idle job, as `nvidia-smi` did, and 92.31% for a job that `nvidia-smi` showed at 100%. The difference is the job's first minute, when the exporter can still show the previous job's figure. A reading for a job that has just started can therefore be wrong. The [results page](results/scaleway-2027-01-01.md) has the raw output.
+On one NVIDIA L4, the tool showed 0% for an idle job, as `nvidia-smi` did, and 92.31% for a job that `nvidia-smi` showed at 100%. The difference was the job's first minute, when the exporter still showed the previous job's figure. Version 0.17.1 leaves the first two minutes out, and gives 100% on the same recorded metrics. The [results page](results/scaleway-2027-01-01.md) has the raw output.

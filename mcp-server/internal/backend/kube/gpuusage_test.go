@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -155,6 +156,44 @@ func TestGPUUsageMarksGPUsWithoutMetrics(t *testing.T) {
 		{Namespace: "team-ml", Workload: "half", Pool: "gpu-spot", GPUs: 4, AvgUtilPercent: 80, AvgMemoryUsedPercent: 50},
 		{Namespace: "team-ml", Workload: "half", Pool: "gpu-spot", GPUs: 2, Unmeasured: true},
 		{Namespace: "team-ml", Workload: "partial", Pool: "gpu-ondemand", GPUs: 1, Unmeasured: true},
+	})
+}
+
+// startedAgo sets how long before asOf a pod started.
+func startedAgo(p *corev1.Pod, age time.Duration) *corev1.Pod {
+	start := metav1.NewTime(asOf.Add(-age))
+	p.Status.StartTime = &start
+	return p
+}
+
+func TestGPUUsageSetsNewPodsApart(t *testing.T) {
+	client := promServer(t,
+		podMetrics{current, exported, "team-ml", "old", 0.8, 1, 1},
+		// A new pod with the name of an earlier one, so with its metrics.
+		podMetrics{current, exported, "team-ml", "again-0", 1, 1, 1},
+		podMetrics{current, exported, "team-ml", "settled", 0.1, 1, 1},
+	)
+	b := usageBackend(client, nil,
+		startedAgo(ownedPod("old", "spot-1", 1, "Job", "train"), time.Hour),
+		startedAgo(ownedPod("new", "spot-1", 1, "Job", "train"), time.Minute),
+		startedAgo(ownedPod("again-0", "spot-1", 1, "StatefulSet", "again"), time.Minute),
+		startedAgo(ownedPod("settled", "spot-1", 1, "Job", "settled"), 4*time.Minute),
+		startedAgo(ownedPod("silent", "spot-1", 1, "Job", "silent"), 5*time.Minute))
+	b.opts.Now = func() time.Time { return asOf }
+	assertUsage(t, gpuUsage(t, b), []backend.GPUUsage{
+		{Namespace: "team-ml", Workload: "again", Pool: "gpu-spot", GPUs: 1, Unmeasured: true, JustStarted: true},
+		{Namespace: "team-ml", Workload: "settled", Pool: "gpu-spot", GPUs: 1, AvgUtilPercent: 10, AvgMemoryUsedPercent: 50},
+		{Namespace: "team-ml", Workload: "silent", Pool: "gpu-spot", GPUs: 1, Unmeasured: true},
+		{Namespace: "team-ml", Workload: "train", Pool: "gpu-spot", GPUs: 1, AvgUtilPercent: 80, AvgMemoryUsedPercent: 50},
+		{Namespace: "team-ml", Workload: "train", Pool: "gpu-spot", GPUs: 1, Unmeasured: true, JustStarted: true},
+	})
+}
+
+func TestGPUUsageOnAClusterWithOnlyNewPods(t *testing.T) {
+	b := usageBackend(promServer(t), nil, startedAgo(gpuPod("a", "spot-1", corev1.PodRunning, 1), time.Minute))
+	b.opts.Now = func() time.Time { return asOf }
+	assertUsage(t, gpuUsage(t, b), []backend.GPUUsage{
+		{Namespace: "team-ml", Workload: "a", Pool: "gpu-spot", GPUs: 1, Unmeasured: true, JustStarted: true},
 	})
 }
 

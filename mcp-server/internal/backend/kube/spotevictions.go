@@ -38,7 +38,7 @@ const unknownPool = "unknown"
 // node that its provider took without one is missed.
 func (b *Backend) SpotEvictions(ctx context.Context, since time.Time) ([]backend.SpotEviction, error) {
 	if !b.recordsEvictions() {
-		return nil, fmt.Errorf("spot evictions, without prometheus.spotEvictions for this cluster: %w", ErrNotAvailable)
+		return nil, fmt.Errorf("spot evictions need the prometheus.spotEvictions setting: %w", ErrNotAvailable)
 	}
 	samples, err := b.opts.Prometheus.Query(ctx, fmt.Sprintf(
 		"group by (k8s_node_name, pool, k8s_event_start_time) (last_over_time(%s[%dm]))",
@@ -80,7 +80,7 @@ func mergeNotices(notices []backend.SpotEviction) []backend.SpotEviction {
 // in which the recorder was being scraped.
 func (b *Backend) EvictionHistory(ctx context.Context, since time.Time) (time.Duration, error) {
 	if !b.recordsEvictions() {
-		return 0, fmt.Errorf("spot evictions, without prometheus.spotEvictions for this cluster: %w", ErrNotAvailable)
+		return 0, fmt.Errorf("spot evictions need the prometheus.spotEvictions setting: %w", ErrNotAvailable)
 	}
 	window := minutesSince(b.Now(), since)
 	samples, err := b.opts.Prometheus.Query(ctx, fmt.Sprintf(

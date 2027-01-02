@@ -22,6 +22,7 @@ The log shows the messages of the MCP server too.
 | Pod log: "cannot reach PostgreSQL database" | Wrong host, password or CA, or a network rule in between |
 | Fleet card is `unknown` | A tool failed. For "forbidden", check the ClusterRoleBinding; without Kueue in the cluster, the queue tool fails |
 | GPU utilisation fails with "no DCGM GPU metrics" | Prometheus does not scrape dcgm-exporter, or `prometheus.labels` matches nothing |
+| A workload is listed as `unmeasured` with `justStarted` | It is less than five minutes old. Ask again a few minutes later |
 | Every workload is listed as `unmeasured` | The metrics name no pods, or different ones; see [GPU utilisation](gpu-utilisation.md) |
 | Spot evictions fail with "no spot eviction history" | The recorder is not running, Prometheus does not scrape it, or `prometheus.labels` matches nothing. On a new cluster, wait for the first event and scrape |
 | Evictions are listed under the pool `unknown` | The recorder's `POOL_LABEL` is not the cluster's `poolLabel` |

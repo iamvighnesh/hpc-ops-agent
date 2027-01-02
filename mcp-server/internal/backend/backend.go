@@ -226,7 +226,9 @@ type GPUUsage struct {
 	GPUs      int    `json:"gpus"`
 	// Unmeasured marks GPUs that are held but have no metrics. Their averages
 	// are zero and mean nothing: the GPUs may be busy.
-	Unmeasured           bool    `json:"unmeasured,omitempty"`
+	Unmeasured bool `json:"unmeasured,omitempty"`
+	// JustStarted says why GPUs are unmeasured: their pods are too new.
+	JustStarted          bool    `json:"justStarted,omitempty"`
 	AvgUtilPercent       float64 `json:"avgUtilPercent"`
 	AvgMemoryUsedPercent float64 `json:"avgMemoryUsedPercent"`
 }

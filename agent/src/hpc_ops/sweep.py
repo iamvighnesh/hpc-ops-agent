@@ -149,7 +149,7 @@ def pending_items(cluster: str, queue: dict[str, Any]) -> list[AttentionItem]:
                     rule="pending",
                     title=f"{job['name']} has been pending for {_duration(wait)}",
                     detail=(
-                        f"{job['namespace']}/{job['name']} needs {job['gpus']} GPUs "
+                        f"{job['namespace']}/{job['name']} needs {_count(job['gpus'], 'GPU')} "
                         f"in ClusterQueue {cq['name']}"
                     ),
                     question=f"Why is {job['name']} still pending on {cluster}?",
@@ -169,9 +169,9 @@ def utilization_items(cluster: str, usage: dict[str, Any]) -> list[AttentionItem
             rule="underutilized",
             title=f"{w['workload']} averages {_number(w['avgUtilPercent'])}% GPU utilisation",
             detail=(
-                f"{w['gpus']} GPUs in {w['namespace']} on {w['pool']}, under {below}% "
-                f"over the last {window} minutes ({_number(w['idleGpuEquivalents'])} "
-                "idle GPU-equivalents)"
+                f"{_count(w['gpus'], 'GPU')} in {w['namespace']} on {w['pool']}, under {below}% "
+                f"over the last {window} minutes "
+                f"({_count(w['idleGpuEquivalents'], 'idle GPU-equivalent')})"
             ),
             question=f"Is {w['workload']} on {cluster} wasting GPUs, and what should we do?",
         )
@@ -384,6 +384,10 @@ def _duration(minutes: int) -> str:
     if hours == 0:
         return f"{rest} min"
     return f"{hours} h" if rest == 0 else f"{hours} h {rest} min"
+
+
+def _count(value: float, noun: str) -> str:
+    return f"{_number(value)} {noun}" + ("" if value == 1 else "s")
 
 
 def _number(value: float) -> str:

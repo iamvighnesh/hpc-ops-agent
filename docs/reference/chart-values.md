@@ -2,12 +2,12 @@
 
 # Chart values
 
-Every setting of the Helm chart with its default, as of version 0.17.0. The chart rejects names that are not listed here, and combinations that would not work. [Install with Helm](../deployment.md) shows two complete values files.
+Every setting of the Helm chart with its default, as of version 0.17.1. The chart rejects names that are not listed here, and combinations that would not work. [Install with Helm](../deployment.md) shows two complete values files.
 
 The same list for one released version comes from the chart itself:
 
 ```bash
-helm show values oci://ghcr.io/iamvighnesh/charts/hpc-ops-agent --version 0.17.0
+helm show values oci://ghcr.io/iamvighnesh/charts/hpc-ops-agent --version 0.17.1
 ```
 
 ## values.yaml

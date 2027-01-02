@@ -51,9 +51,8 @@ const (
 	noReadyConditionReason = "NoReadyCondition"
 )
 
-// ErrNotAvailable is returned by methods whose data source the kube backend
-// does not read yet.
-var ErrNotAvailable = errors.New("not available from the kube backend yet")
+// ErrNotAvailable is returned by methods whose data source is not set up.
+var ErrNotAvailable = errors.New("no data source is set up for this cluster")
 
 // Options configure a Backend.
 type Options struct {
@@ -203,7 +202,7 @@ func (b *Backend) NodePools(ctx context.Context) ([]backend.NodePoolStatus, erro
 // CostAllocations implements backend.Backend.
 func (b *Backend) CostAllocations(ctx context.Context, from, to time.Time) ([]backend.CostAllocation, error) {
 	if b.opts.OpenCost == nil {
-		return nil, fmt.Errorf("costs, without an opencost setting for this cluster: %w", ErrNotAvailable)
+		return nil, fmt.Errorf("costs need an opencost setting: %w", ErrNotAvailable)
 	}
 	return b.opts.OpenCost.Allocations(ctx, from, to)
 }
