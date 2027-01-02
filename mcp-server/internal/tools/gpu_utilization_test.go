@@ -52,7 +52,7 @@ type partlyMeasured struct{ backend.Backend }
 func (partlyMeasured) GPUUsage(context.Context) ([]backend.GPUUsage, error) {
 	return []backend.GPUUsage{
 		{Namespace: "team-ml", Workload: "train", Pool: "gpu-spot", GPUs: 4, AvgUtilPercent: 100.0 / 3, AvgMemoryUsedPercent: 50},
-		{Namespace: "team-ml", Workload: "new", Pool: "gpu-spot", GPUs: 8, Unmeasured: true},
+		{Namespace: "team-ml", Workload: "new", Pool: "gpu-spot", GPUs: 8, Unmeasured: true, JustStarted: true},
 	}, nil
 }
 
@@ -70,7 +70,7 @@ func TestGetGPUUtilizationKeepsUnmeasuredGPUsApart(t *testing.T) {
 	if len(got.Workloads) != 1 || got.Workloads[0].AvgUtilPercent != 33.33 {
 		t.Errorf("workloads = %+v, want only train at 33.33%%", got.Workloads)
 	}
-	want := []tools.UnmeasuredGPUs{{Namespace: "team-ml", Workload: "new", Pool: "gpu-spot", GPUs: 8}}
+	want := []tools.UnmeasuredGPUs{{Namespace: "team-ml", Workload: "new", Pool: "gpu-spot", GPUs: 8, JustStarted: true}}
 	if !slices.Equal(got.Unmeasured, want) {
 		t.Errorf("unmeasured = %+v, want %+v", got.Unmeasured, want)
 	}

@@ -55,7 +55,7 @@ From the simulated cluster `train-uksouth`. The two workloads that waste the mos
 | --- | --- |
 | `avgUtilPercent` | Share of time in which any kernel ran. A high figure does not prove that the GPU is well used, but a low one does show waste |
 | `idleGpuEquivalents` | GPUs times the share that is idle, so two half-idle GPUs count as one |
-| `unmeasured` | Workloads that hold GPUs without metrics. Their use is unknown, not zero, and no total includes them. Left out when every GPU has metrics |
+| `unmeasured` | Workloads that hold GPUs without an average. Their use is unknown, not zero, and no total includes them. `justStarted` marks those that are too new to measure. Left out when every GPU has an average |
 
 ## Where the data comes from
 
@@ -65,4 +65,4 @@ dcgm-exporter metrics in Prometheus, for clusters with a `prometheus` setting. [
 
 The agent sees this description next to the input fields:
 
-> Return how much of their allocated GPUs each workload actually uses, averaged over the last hour (or since it started, if later) from DCGM metrics: GPU utilisation and memory used, idle GPU-equivalents (gpus x (1 - utilisation)), and an underutilized flag below 30%. Totals give allocated GPUs, GPU-weighted average utilisation and total idle GPU-equivalents. If present, unmeasured lists workloads that hold GPUs but have no metrics: their use is unknown, not zero, and allocatedGpus and every other total leave them out. Workloads are ordered by idle GPU-equivalents, highest first. Pass a namespace to get one namespace.
+> Return how much of their allocated GPUs each workload actually uses, averaged over the last hour (or since two minutes after it started, if later) from DCGM metrics: GPU utilisation and memory used, idle GPU-equivalents (gpus x (1 - utilisation)), and an underutilized flag below 30%. Totals give allocated GPUs, GPU-weighted average utilisation and total idle GPU-equivalents. If present, unmeasured lists workloads that hold GPUs but have no average: their use is unknown, not zero, and justStarted marks those that started too recently to measure, so ask again a few minutes later; allocatedGpus and every other total leave unmeasured workloads out. Workloads are ordered by idle GPU-equivalents, highest first. Pass a namespace to get one namespace.

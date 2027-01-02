@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -58,6 +59,19 @@ var podLabelStyles = []podLabels{
 
 type podKey struct{ namespace, name string }
 
+// settleTime is left out at the start of every pod. An exporter reads GPUs at
+// intervals (30 seconds by default), so a new pod first gets the last reading
+// of the pod that held the GPU before it: an idle job can look fully busy.
+const settleTime = 2 * time.Minute
+
+// justStartedAge is how long a pod may have no average before that needs
+// another explanation than its age: settleTime, plus a minute for the query's
+// steps and time for the first scrape.
+const justStartedAge = 5 * time.Minute
+
+// errNoGPUMetrics means that no pod at all has an average.
+var errNoGPUMetrics = errors.New("Prometheus has no DCGM GPU metrics from the last hour; check that it scrapes dcgm-exporter")
+
 // podUsage is one pod's average over the window, in percent.
 type podUsage struct{ util, memory float64 }
 
@@ -66,7 +80,7 @@ type podUsage struct{ util, memory float64 }
 // reported as unmeasured rather than missed or taken for idle.
 func (b *Backend) GPUUsage(ctx context.Context) ([]backend.GPUUsage, error) {
 	if b.opts.Prometheus == nil {
-		return nil, fmt.Errorf("GPU usage metrics, without a prometheus setting for this cluster: %w", ErrNotAvailable)
+		return nil, fmt.Errorf("GPU usage needs a prometheus setting: %w", ErrNotAvailable)
 	}
 	pods, err := b.client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
 	if err != nil {
@@ -88,30 +102,49 @@ func (b *Backend) GPUUsage(ctx context.Context) ([]backend.GPUUsage, error) {
 	if err != nil {
 		return nil, err
 	}
+	now := b.Now()
 	usage, err := readPodUsage(ctx, b.opts.Prometheus)
-	if err != nil {
+	// On a cluster whose GPU pods are all new, no average yet is no failure.
+	allNew := !slices.ContainsFunc(holders, func(p corev1.Pod) bool { return !startedWithin(&p, now, justStartedAge) })
+	if err != nil && !(allNew && errors.Is(err, errNoGPUMetrics)) {
 		return nil, err
 	}
-	return groupUsage(holders, poolOf, owners, usage), nil
+	return groupUsage(holders, poolOf, owners, usage, now), nil
+}
+
+// startedWithin says whether a pod is younger than d. A pod without a start
+// time does not count as new.
+func startedWithin(p *corev1.Pod, now time.Time, d time.Duration) bool {
+	return p.Status.StartTime != nil && now.Sub(p.Status.StartTime.Time) < d
 }
 
 // groupUsage sums pods into workloads. A workload with pods in two pools, or
-// with metrics for only some of its pods, gets one entry for each part.
+// with averages for only some of its pods, gets one entry for each part.
 func groupUsage(
-	pods []corev1.Pod, poolOf map[string]string, owners map[podKey]string, usage map[podKey]podUsage,
+	pods []corev1.Pod, poolOf map[string]string, owners map[podKey]string, usage map[podKey]podUsage, now time.Time,
 ) []backend.GPUUsage {
 	type group struct {
 		namespace, workload, pool string
-		unmeasured                bool
+		unmeasured, justStarted   bool
 	}
 	groups := map[group]*backend.GPUUsage{}
 	for i := range pods {
 		p := &pods[i]
 		u, measured := usage[podKey{p.Namespace, p.Name}]
-		g := group{p.Namespace, workloadName(p, owners), poolOf[p.Spec.NodeName], !measured}
+		if startedWithin(p, now, settleTime) {
+			// The average is from an earlier pod with the same name.
+			u, measured = podUsage{}, false
+		}
+		g := group{
+			p.Namespace, workloadName(p, owners), poolOf[p.Spec.NodeName],
+			!measured, !measured && startedWithin(p, now, justStartedAge),
+		}
 		out, ok := groups[g]
 		if !ok {
-			out = &backend.GPUUsage{Namespace: g.namespace, Workload: g.workload, Pool: g.pool, Unmeasured: g.unmeasured}
+			out = &backend.GPUUsage{
+				Namespace: g.namespace, Workload: g.workload, Pool: g.pool,
+				Unmeasured: g.unmeasured, JustStarted: g.justStarted,
+			}
 			groups[g] = out
 		}
 		gpus := podGPUs(&p.Spec)
@@ -130,11 +163,24 @@ func groupUsage(
 			strings.Compare(x.Namespace, y.Namespace),
 			strings.Compare(x.Workload, y.Workload),
 			strings.Compare(x.Pool, y.Pool),
-			// The measured part first.
-			cmp.Compare(y.AvgUtilPercent, x.AvgUtilPercent),
+			// The measured part first, then the one without metrics.
+			compareBool(x.Unmeasured, y.Unmeasured),
+			compareBool(x.JustStarted, y.JustStarted),
 		)
 	})
 	return out
+}
+
+// compareBool orders false before true.
+func compareBool(x, y bool) int {
+	switch {
+	case x == y:
+		return 0
+	case y:
+		return -1
+	default:
+		return 1
+	}
 }
 
 // workloadOwners maps each Kueue Workload to the job that owns it, so that
@@ -224,7 +270,7 @@ func readPodUsage(ctx context.Context, client *prom.Client) (map[podKey]podUsage
 		}
 	}
 	if !found {
-		return nil, errors.New("Prometheus has no DCGM GPU metrics from the last hour; check that it scrapes dcgm-exporter")
+		return nil, errNoGPUMetrics
 	}
 	return out, nil
 }
@@ -233,14 +279,16 @@ func readPodUsage(ctx context.Context, client *prom.Client) (map[podKey]podUsage
 // minute is averaged across the pod's GPUs first and the minutes after that.
 // Averaging per series instead would give a series that started two minutes
 // ago, after an exporter restart, the same weight as the 58 minutes before.
+// A minute counts only if the pod had the metric settleTime earlier too.
 func podAverages(ctx context.Context, client *prom.Client, metric string, labels podLabels) (map[podKey]float64, error) {
 	selector := client.Selector(metric, labels.pod+`!=""`)
 	if labels.pod == "pod" {
 		// With exported_pod present, pod is the exporter's.
 		selector = client.Selector(metric, `pod!=""`, `exported_pod=""`)
 	}
-	query := fmt.Sprintf("avg_over_time(avg by (%s, %s) (%s)[%dm:1m])",
-		labels.namespace, labels.pod, selector, int(backend.GPUUsageWindow.Minutes()))
+	byPod := fmt.Sprintf("avg by (%s, %s)", labels.namespace, labels.pod)
+	query := fmt.Sprintf("avg_over_time((%s (%s) and %s (%s offset %dm))[%dm:1m])",
+		byPod, selector, byPod, selector, int(settleTime.Minutes()), int(backend.GPUUsageWindow.Minutes()))
 	samples, err := client.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", metric, err)

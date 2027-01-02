@@ -17,6 +17,7 @@ from hpc_ops.sweep import (
     list_clusters,
     pending_items,
     sweep,
+    utilization_items,
 )
 
 SCENARIO_DEFAULT = {"name": "scenario-default", "backend": "fake", "simulated": True}
@@ -88,6 +89,30 @@ def test_pending_rule_starts_at_two_hours() -> None:
     assert [item.title for item in items] == [
         "job-120 has been pending for 2 h",
         "job-185 has been pending for 3 h 5 min",
+    ]
+
+
+def test_details_count_one_gpu_in_the_singular() -> None:
+    usage = {
+        "underutilizedBelowPercent": 30,
+        "windowMinutes": 60,
+        "workloads": [
+            {
+                "namespace": "team-gpu",
+                "workload": "notebook",
+                "pool": "gpu",
+                "gpus": gpus,
+                "avgUtilPercent": 0,
+                "idleGpuEquivalents": gpus,
+                "underutilized": True,
+            }
+            for gpus in (1, 2)
+        ],
+    }
+
+    assert [item.detail for item in utilization_items("c", usage)] == [
+        "1 GPU in team-gpu on gpu, under 30% over the last 60 minutes (1 idle GPU-equivalent)",
+        "2 GPUs in team-gpu on gpu, under 30% over the last 60 minutes (2 idle GPU-equivalents)",
     ]
 
 

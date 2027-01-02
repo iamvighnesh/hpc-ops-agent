@@ -72,7 +72,7 @@ A first install is easiest with sign-in off.
 
    ```bash
    helm upgrade --install hpc-ops-agent oci://ghcr.io/iamvighnesh/charts/hpc-ops-agent \
-     --version 0.17.0 -n hpc-ops -f values.yaml
+     --version 0.17.1 -n hpc-ops -f values.yaml
    ```
 
 4. Forward the port, then open <http://localhost:8000>.
@@ -135,7 +135,7 @@ ingress:
 
 ```bash
 helm upgrade --install hpc-ops-agent oci://ghcr.io/iamvighnesh/charts/hpc-ops-agent \
-  --version 0.17.0 -n hpc-ops -f values.yaml
+  --version 0.17.1 -n hpc-ops -f values.yaml
 ```
 
 The identity provider must list `https://hpcops.example.com/redirect.html` and `https://hpcops.example.com` as redirect URIs. [Chart values](reference/chart-values.md) describes every setting, and the chart rejects misspelled ones.

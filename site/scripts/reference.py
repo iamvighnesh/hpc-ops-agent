@@ -134,8 +134,9 @@ TOOLS: dict[str, dict[str, Any]] = {
             ),
             (
                 "unmeasured",
-                "Workloads that hold GPUs without metrics. Their use is unknown, not zero, and no "
-                "total includes them. Left out when every GPU has metrics",
+                "Workloads that hold GPUs without an average. Their use is unknown, not zero, and no "
+                "total includes them. `justStarted` marks those that are too new to measure. Left "
+                "out when every GPU has an average",
             ),
         ],
         "source": "dcgm-exporter metrics in Prometheus, for clusters with a `prometheus` setting. "
